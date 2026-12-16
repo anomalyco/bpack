@@ -122,7 +122,8 @@ pub fn main() -> u8 {
                 build_image(words)?
             } else {
                 let opts = parse(words)?
-                assemble(opts, pack(opts)?, "")?
+                let layer = pack(opts)?
+                assemble(opts, layer, describe(opts, layer), "")?
             }
             0u8
         } catch {

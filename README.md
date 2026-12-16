@@ -46,7 +46,13 @@ if the tag suffix is omitted), `-f/--file`, `--platform linux/amd64` or
 `linux/arm64`, and one of `--load` (default), `--push`, or `-o/--output
 type=oci,dest=FILE`. Use `dest=-` for stdout. Keep output outside the context;
 an existing output inside it is rejected so it can't become an input. The
-default load invokes `docker load` after the build. The OCI export does not.
+default load checks the requested tag in the active Docker engine. If its
+image ID matches the freshly built manifest or config digest, the image is
+already loaded. Otherwise bpack runs `docker load`. A missing tag or failed
+inspection is a miss. Native builds hash the actual layer and config before
+this check; BuildKit builds use the exporter's metadata after the solve.
+`--no-cache` still runs BuildKit and loads its output. Explicit OCI exports
+and registry pushes never use the local tag shortcut.
 
 The CLI reports the chosen backend on stderr:
 

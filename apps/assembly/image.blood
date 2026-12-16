@@ -15,9 +15,10 @@ fn account(mut w: tar.Writer, payload: [u8]) fails { tar.Error } {
     let _ = w.pass_data(payload)?
 }
 
+struct Image { id: str, config: str, cid: str, manifest: str, mid: str }
+
 /// The layer is uncompressed, so its transport digest and rootfs diff ID coincide.
-/// Emit both OCI and Docker indices over the same payload, without copying it again.
-fn assemble(opts: Options, layer: Vec<u8>, path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tar.Error } {
+fn describe(opts: Options, layer: Vec<u8>) -> Image {
     let id = digest(layer.view_of())
     let env = std.json.encode(opts.env)
     let entry = std.json.encode(opts.entry)
@@ -36,6 +37,14 @@ fn assemble(opts: Options, layer: Vec<u8>, path: str) needs { std.sys.Fs, std.sy
     let manifest = "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":$cfg,\"layers\":[$blob]}"
     let manifest_bytes = std.text.to_bytes(manifest)
     let mid = digest(manifest_bytes.view_of())
+    Image { id, config, cid, manifest, mid }
+}
+
+/// Emit both OCI and Docker indices over the same payload, without copying it again.
+fn assemble(opts: Options, layer: Vec<u8>, move image: Image, path: str)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tar.Error }
+{
+    let Image { id, config, cid, manifest, mid } = move image
     let tag = std.json.encode(opts.tag)
     let parts = opts.tag.split(":")
     let short = std.json.encode(parts[parts.len() - 1])

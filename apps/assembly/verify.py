@@ -157,3 +157,82 @@ CMD ["a b", "c"]
         with tarfile.open(fileobj=image.extractfile(record["Layers"][0])) as tree:
             assert set(tree.getnames()) == {"Dockerfile", "outside", "server"}
     cli("-o", f"type=oci,dest={local}", error=2)
+
+# Use a minimal Docker stand-in to distinguish a skipped load from a fast load.
+# The tag's current ID, not a local receipt or the input timestamps, is authoritative.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    context = root / "context"
+    context.mkdir()
+    server = context / "server"
+    server.write_bytes(b"one")
+    stamp = server.stat().st_mtime_ns
+    spec = context / "Dockerfile"
+    spec.write_text("FROM scratch\nCOPY server /server\n")
+    docker = root / "docker"
+    docker.write_text("""#!/bin/sh
+case "$1" in
+    image)
+        [ "$2" = inspect ] && [ "$5" = docker.io/library/proof:latest ] || exit 2
+        [ -n "$CURRENT" ] || exit 1
+        echo "$CURRENT" ;;
+    load)
+        [ "$2" = -i ] && [ -s "$3" ] || exit 2
+        echo imported ;;
+    *) exit 2 ;;
+esac
+""")
+    docker.chmod(0o755)
+    command = [sys.argv[1], "build", "--native", "-t", "proof", str(context)]
+    archive = subprocess.check_output(command + ["-o", "type=oci,dest=-"], env={"PATH": ""})
+    with tarfile.open(fileobj=io.BytesIO(archive)) as image:
+        desc, = json.load(image.extractfile("index.json"))["manifests"]
+        manifest = json.load(image.extractfile("blobs/" + desc["digest"].replace(":", "/")))
+        config_id = manifest["config"]["digest"]
+
+    def imports(current):
+        result = subprocess.run(command, env={"PATH": tmp, "TMPDIR": tmp, "CURRENT": current},
+                                capture_output=True, check=True, timeout=10)
+        assert (b"imported" in result.stderr) != (b"Already loaded:" in result.stderr)
+        return b"imported" in result.stderr
+
+    assert imports("")
+    assert imports("sha256:" + "0" * 64)
+    assert not imports(config_id)
+    assert not imports(desc["digest"])
+    server.write_bytes(b"two")
+    os.utime(server, ns=(stamp, stamp))
+    assert imports(desc["digest"])
+    server.write_bytes(b"one")
+    spec.write_text("FROM scratch\nCOPY server /server\nENV VERSION=2\n")
+    assert imports(config_id)
+
+    # Even with a matching local tag, delegated builds must solve first. The
+    # metadata comes from this invocation, not an earlier local build.
+    buildctl = root / "buildctl"
+    buildctl.write_text("""#!/bin/sh
+echo solved >&2
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --metadata-file) shift; echo "$META" > "$1" ;;
+        --output) shift; echo payload > "${1##*dest=}" ;;
+    esac
+    shift
+done
+""")
+    buildctl.chmod(0o755)
+    metadata = json.dumps({"containerimage.digest": desc["digest"],
+                           "containerimage.config.digest": config_id})
+
+    def delegated(meta, *flags):
+        result = subprocess.run([sys.argv[1], "build", "--buildkit", "-t", "proof", *flags, str(context)],
+                                env={"PATH": tmp, "TMPDIR": tmp, "CURRENT": config_id, "META": meta},
+                                check=True, capture_output=True, timeout=10)
+        assert b"solved" in result.stderr
+        return result
+
+    assert b"Already loaded:" in delegated(metadata).stderr
+    assert b"imported" in delegated(metadata, "--no-cache").stderr
+    assert b"imported" in delegated("{}").stderr
+    assert b"imported" in delegated("invalid json").stderr
+    assert delegated(metadata, "-o", "type=oci,dest=-").stdout == b"payload\n"
