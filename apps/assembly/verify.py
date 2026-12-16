@@ -158,84 +158,72 @@ CMD ["a b", "c"]
             assert set(tree.getnames()) == {"Dockerfile", "outside", "server"}
     cli("-o", f"type=oci,dest={local}", error=2)
 
-# Use a minimal Docker stand-in to distinguish a skipped load from a fast load.
-# The tag's current ID, not a local receipt or the input timestamps, is authoritative.
+# Default output must work without any external executables. Reachable blobs
+# must match the explicit tar export and a failed rebuild must leave the tag intact.
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
-    context = root / "context"
+    context = root / "ctx"
     context.mkdir()
     server = context / "server"
     server.write_bytes(b"one")
     stamp = server.stat().st_mtime_ns
     spec = context / "Dockerfile"
     spec.write_text("FROM scratch\nCOPY server /server\n")
-    docker = root / "docker"
-    docker.write_text("""#!/bin/sh
-case "$1" in
-    image)
-        [ "$2" = inspect ] && [ "$5" = docker.io/library/proof:latest ] || exit 2
-        [ -n "$CURRENT" ] || exit 1
-        echo "$CURRENT" ;;
-    load)
-        [ "$2" = -i ] && [ -s "$3" ] || exit 2
-        echo imported ;;
-    *) exit 2 ;;
-esac
-""")
-    docker.chmod(0o755)
-    command = [sys.argv[1], "build", "--native", "-t", "proof", str(context)]
-    archive = subprocess.check_output(command + ["-o", "type=oci,dest=-"], env={"PATH": ""})
-    with tarfile.open(fileobj=io.BytesIO(archive)) as image:
-        desc, = json.load(image.extractfile("index.json"))["manifests"]
-        manifest = json.load(image.extractfile("blobs/" + desc["digest"].replace(":", "/")))
-        config_id = manifest["config"]["digest"]
+    command = [sys.argv[1], "build", "-t", "proof", str(context)]
+    env = {"PATH": "", "XDG_DATA_HOME": tmp}
+    layout = root / "bpack/images/docker.io/library/proof:latest"
 
-    def imports(current):
-        result = subprocess.run(command, env={"PATH": tmp, "TMPDIR": tmp, "CURRENT": current},
-                                capture_output=True, check=True, timeout=10)
-        assert (b"imported" in result.stderr) != (b"Already loaded:" in result.stderr)
-        return b"imported" in result.stderr
+    def local(*args, error=0):
+        result = subprocess.run(command + list(args), env=env, capture_output=True, timeout=10)
+        assert result.returncode == error, result.stderr
+        return result.stdout
 
-    assert imports("")
-    assert imports("sha256:" + "0" * 64)
-    assert not imports(config_id)
-    assert not imports(desc["digest"])
+    assert local() == b""
+    with tarfile.open(fileobj=io.BytesIO(local("-o", "type=oci,dest=-"))) as archive:
+        for item in archive:
+            if item.name != "manifest.json":
+                assert (layout / item.name).read_bytes() == archive.extractfile(item).read()
+
+    index = layout / "index.json"
+    original = index.read_bytes()
+    inode = index.stat().st_ino
+    local()
+    assert index.read_bytes() == original and index.stat().st_ino == inode
+    manifest_path = json.loads(original)["manifests"][0]["digest"].replace(":", "/")
+    manifest = layout / "blobs" / manifest_path
+    before = manifest.read_bytes()
+    manifest.write_bytes(b"z" * len(before))
+    local()
+    assert manifest.read_bytes() == before
     server.write_bytes(b"two")
     os.utime(server, ns=(stamp, stamp))
-    assert imports(desc["digest"])
-    server.write_bytes(b"one")
-    spec.write_text("FROM scratch\nCOPY server /server\nENV VERSION=2\n")
-    assert imports(config_id)
+    local()
+    changed = index.read_bytes()
+    assert original != changed
+    server.unlink()
+    local(error=1)
+    assert index.read_bytes() == changed
+    local("--load", error=2)
+    server.write_bytes(b"two")
+    env["BPACK_STORE"] = str(context / "store")
+    local(error=2)
+    assert not (context / "store").exists()
 
-    # Even with a matching local tag, delegated builds must solve first. The
-    # metadata comes from this invocation, not an earlier local build.
-    buildctl = root / "buildctl"
-    buildctl.write_text("""#!/bin/sh
-echo solved >&2
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --metadata-file) shift; echo "$META" > "$1" ;;
-        --output) shift; echo "output=$1" >&2; echo payload > "${1##*dest=}" ;;
-    esac
-    shift
-done
+    # A standalone BuildKit worker is the only optional external builder.
+    # Check argument routing without needing a worker for this test.
+    spec.write_text("FROM alpine\nRUN true\n")
+    env.update(PATH=tmp, BPACK_STORE=str(root / "store"), TMPDIR=tmp,
+               BUILDKIT_HOST="unix:///run/user/1000/buildkit/buildkitd.sock")
+    ctl = root / "buildctl"
+    ctl.write_text("""#!/bin/sh
+printf '%s\\n' "$@" > "$TMPDIR/arguments"
 """)
-    buildctl.chmod(0o755)
-    metadata = json.dumps({"containerimage.digest": desc["digest"],
-                           "containerimage.config.digest": config_id})
-
-    def delegated(meta, *flags):
-        result = subprocess.run([sys.argv[1], "build", "--buildkit", "-t", "proof", *flags, str(context)],
-                                env={"PATH": tmp, "TMPDIR": tmp, "CURRENT": config_id, "META": meta},
-                                check=True, capture_output=True, timeout=10)
-        assert b"solved" in result.stderr
-        return result
-
-    cached = delegated(metadata)
-    assert b"Already loaded:" in cached.stderr
-    assert b"output=type=docker,compression=uncompressed," in cached.stderr
-    assert b"imported" in delegated(metadata, "--no-cache").stderr
-    assert b"imported" in delegated("{}").stderr
-    assert b"imported" in delegated("invalid json").stderr
-    archive = delegated(metadata, "-o", "type=oci,dest=-")
-    assert archive.stdout == b"payload\n" and b"output=type=oci," in archive.stderr
+    ctl.chmod(0o755)
+    local("--no-cache")
+    arguments = (root / "arguments").read_text().splitlines()
+    assert "--no-cache" in arguments
+    assert arguments[-1] == f"type=oci,tar=false,name=docker.io/library/proof:latest,dest={root}/store/docker.io/library/proof:latest"
+    local("--push")
+    assert (root / "arguments").read_text().splitlines()[-1] == "type=image,name=docker.io/library/proof:latest,push=true"
+    env["BUILDKIT_HOST"] = "docker-container://example"
+    local(error=2)

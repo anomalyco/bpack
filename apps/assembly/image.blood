@@ -40,19 +40,63 @@ fn describe(opts: Options, layer: Vec<u8>) -> Image {
     Image { id, config, cid, manifest, mid }
 }
 
+const LAYOUT: str = "{\"imageLayoutVersion\":\"1.0.0\"}"
+
+fn image_index(opts: Options, mid: str, size: u64) -> str {
+    let tag = std.json.encode(opts.tag)
+    let parts = opts.tag.split(":")
+    let short = std.json.encode(parts[parts.len() - 1])
+    "{\"schemaVersion\":2,\"manifests\":[{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:$mid\",\"size\":$size,\"annotations\":{\"org.opencontainers.image.ref.name\":$short,\"io.containerd.image.name\":$tag}}]}"
+}
+
+/// Avoid rewriting a warm layout. The filename alone is not proof: the
+/// previous file may have been truncated, replaced, or edited in place.
+fn same_bytes(path: str, expected: [u8]) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(path)? { return false }
+    let st = std.sys.Fs.stat(path)?
+    if !(st.kind is .File) || st.len != expected.len() { return false }
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let buf = std.bytes.Bytes.with_capacity(if st.len > 262144 { 262144 } else { st.len })
+    let at: u64 = 0
+    loop {
+        let n = std.sys.Fs.read_some(fd, mut buf)?
+        if n == 0 { return at == expected.len() }
+        if n > expected.len() - at || !std.bytes.eq(buf.view_of(), expected[at..at + n]) { return false }
+        at += n
+        buf.clear()
+    }
+}
+
+fn put(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !same_bytes(path, bytes.view_of())? { std.sys.Fs.write(path, bytes)? }
+}
+
+/// Write the index last: a failed export cannot replace a good tag with a
+/// reference to an incomplete layer. Blob filenames are their SHA-256 hashes.
+fn store_image(opts: Options, layer: Vec<u8>, image: Image, dir: str)
+    needs { std.sys.Fs } fails { std.sys.IoError }
+{
+    let base = "$dir/blobs/sha256"
+    std.sys.Fs.make_dir_all(base)?
+    put("$base/${image.id}", layer)?
+    put("$base/${image.cid}", std.text.to_bytes(image.config))?
+    put("$base/${image.mid}", std.text.to_bytes(image.manifest))?
+    put("$dir/oci-layout", std.text.to_bytes(LAYOUT))?
+    put("$dir/index.json", std.text.to_bytes(image_index(opts, image.mid, image.manifest.len())))?
+}
+
 /// Emit both OCI and Docker indices over the same payload, without copying it again.
 fn assemble(opts: Options, layer: Vec<u8>, move image: Image, path: str)
     needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tar.Error }
 {
     let Image { id, config, cid, manifest, mid } = move image
     let tag = std.json.encode(opts.tag)
-    let parts = opts.tag.split(":")
-    let short = std.json.encode(parts[parts.len() - 1])
-    let index = "{\"schemaVersion\":2,\"manifests\":[{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:$mid\",\"size\":${manifest.len()},\"annotations\":{\"org.opencontainers.image.ref.name\":$short,\"io.containerd.image.name\":$tag}}]}"
+    let index = image_index(opts, mid, manifest.len())
     let docker = "[{\"Config\":\"blobs/sha256/$cid\",\"RepoTags\":[$tag],\"Layers\":[\"blobs/sha256/$id\"]}]"
     let w = tar.Writer.new()
     let out: Vec<u8> = []
-    text(mut w, mut out, "oci-layout", "{\"imageLayoutVersion\":\"1.0.0\"}")?
+    text(mut w, mut out, "oci-layout", LAYOUT)?
     text(mut w, mut out, "index.json", index)?
     text(mut w, mut out, "manifest.json", docker)?
     text(mut w, mut out, "blobs/sha256/$mid", manifest)?

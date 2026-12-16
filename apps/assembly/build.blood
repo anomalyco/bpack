@@ -1,6 +1,6 @@
 namespace assembly
 
-const BUILD_HELP: str = "usage: bpack build -t IMAGE [-f Dockerfile] [--platform linux/amd64|linux/arm64] [--native|--buildkit] [--load|--push|-o type=oci,dest=FILE] CONTEXT\nDefault: load into Docker. Use dest=- for an archive on stdout.\nFull Dockerfiles use buildctl and BUILDKIT_HOST. --native rejects fallback."
+const BUILD_HELP: str = "usage: bpack build -t IMAGE [-f Dockerfile] [--platform linux/amd64|linux/arm64] [--native|--buildkit] [--push|-o type=oci,dest=FILE] CONTEXT\nDefault: local OCI layout under BPACK_STORE or XDG_DATA_HOME/bpack/images. Use dest=- for an archive on stdout.\nFull Dockerfiles use buildctl and BUILDKIT_HOST. --native rejects fallback."
 
 struct Build {
     context: str = ""
@@ -34,10 +34,11 @@ fn build_args(words: Vec<str>) -> Build needs { std.sys.Fs } fails { Invalid, st
             job.frontend.push("image-resolve-mode=pull")
             continue
         }
-        if token == "--push" || token == "--load" {
+        if token == "--load" { fail Invalid { why: "--load is removed; use the local OCI layout or -o type=oci,dest=FILE" } }
+        if token == "--push" {
             if output { fail Invalid { why: "choose one output" } }
             output = true
-            job.push = token == "--push"
+            job.push = true
             continue
         }
         let flag = token.clone()
@@ -88,48 +89,41 @@ fn child(program: str, args: Vec<str>) needs { std.sys.Process, std.sys.Stdio } 
     if result.status != (std.sys.Exit.Code { code: 0u8 }) { fail Invalid { why: "$program failed: ${result.status}" } }
 }
 
-/// Docker's containerd store identifies the manifest; classic stores identify the config.
-/// A missing tag, inspection error or unfamiliar response is a miss, never a successful build.
-fn loaded(tag: str, manifest: str, config: str) -> bool needs { std.sys.Process, std.sys.Stdio } {
-    let cmd = std.sys.command("docker")
-    cmd.args = ["image", "inspect", "--format", "{{.Id}}", tag.clone()]
-    let result = std.sys.Process.run_status(cmd) ?? return false
-    if result.status != (std.sys.Exit.Code { code: 0u8 }) { return false }
-    let id = result.stdout.trim()
-    if id.len() != 71 || !id.starts_with("sha256:") || (id != manifest && id != config) { return false }
-    std.sys.Stdio.eprintln("Already loaded: $tag ($id)")
-    true
+/// The local image is an OCI layout, one per normalized tag. Keep this outside
+/// the input context so COPY . never captures the builder's own output.
+fn local_layout(job: Build) -> str needs { std.sys.Env, std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let base = std.sys.Env.var("BPACK_STORE") ?? ""
+    if base == "" {
+        let data = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+        if !data.starts_with("/") {
+            let home = std.sys.home_dir() ?? fail Invalid { why: "set BPACK_STORE or pass -o type=oci,dest=FILE" }
+            data = "$home/.local/share"
+        }
+        base = "$data/bpack/images"
+    }
+    let path = std.sys.Fs.resolve(std.path.join(base, job.tag))?
+    if path == job.context || path.starts_with("${job.context}/") || job.context == "/" {
+        fail Invalid { why: "set BPACK_STORE outside the build context" }
+    }
+    if path.contains(",") { fail Invalid { why: "BPACK_STORE cannot contain a comma" } }
+    path
 }
 
-fn exported(tag: str, path: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let bytes = std.sys.Fs.read(path) ?? return false
-    let fields = std.json.decode_bytes<std.json.Value>(bytes.view_of()) ?? return false
-    let .Str(mid) = fields.get("containerimage.digest") ?? return false else { return false }
-    let .Str(cid) = fields.get("containerimage.config.digest") ?? return false else { return false }
-    loaded(tag, mid, cid)
-}
-
-fn buildkit(job: Build, archive: str, metadata: str) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Invalid, std.sys.IoError } {
+fn buildkit(job: Build, archive: str) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Invalid, std.sys.IoError } {
     let parent = std.path.parent(job.file) ?? "."
     let folder = if parent == "" { "." } else { parent.clone() }
     let name = std.path.file_name(job.file) ?? fail Invalid { why: "missing Dockerfile name" }
     let args: Vec<str> = ["build", "--frontend", "dockerfile.v0", "--local", "context=${job.context}",
         "--local", "dockerfile=$folder", "--opt", "filename=$name", "--opt", "platform=linux/${job.arch}"]
     for option in job.frontend { args.push(option.clone()) }
-    if metadata != "" {
-        args.push("--metadata-file")
-        args.push(metadata.clone())
+    let host = std.sys.Env.var("BUILDKIT_HOST") ?? ""
+    if host.starts_with("docker-container://") || host.starts_with("docker://") {
+        fail Invalid { why: "use a standalone BuildKit socket or remote BUILDKIT_HOST" }
     }
     args.push("--output")
     if job.push { args.push("type=image,name=${job.tag},push=true") }
-    else if job.destination == "" {
-        // Don't compress local layers just to decompress them in Docker's loader.
-        // Keep BuildKit's compression for connections over the network.
-        let host = std.sys.Env.var("BUILDKIT_HOST") ?? ""
-        let local = host == "" || host.starts_with("unix://") || host.starts_with("docker-container://")
-        let codec = if local { ",compression=uncompressed" } else { "" }
-        args.push("type=docker$codec,name=${job.tag},dest=$archive")
-    } else { args.push("type=oci,name=${job.tag},dest=$archive") }
+    else if job.destination == "" { args.push("type=oci,tar=false,name=${job.tag},dest=$archive") }
+    else { args.push("type=oci,name=${job.tag},dest=$archive") }
     child("buildctl", args)?
 }
 
@@ -149,10 +143,23 @@ fn build_image(words: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Proce
     }
     if job.push {
         std.sys.Stdio.eprintln("BuildKit: push ${job.tag}")
-        buildkit(job, "", "")?
+        buildkit(job, "")?
         return
     }
-    let file_output = job.destination != "" && job.destination != "-"
+    if job.destination == "" {
+        let dir = local_layout(job)?
+        if plan is .Some(opts) {
+            std.sys.Stdio.eprintln("Blood: ${job.tag}")
+            let layer = pack(opts)?
+            store_image(opts, layer, describe(opts, layer), dir)?
+        } else {
+            std.sys.Stdio.eprintln("BuildKit: ${job.tag}")
+            buildkit(job, dir)?
+        }
+        std.sys.Stdio.eprintln("OCI layout: $dir")
+        return
+    }
+    let file_output = job.destination != "-"
     let parent = if file_output { std.path.parent(job.destination) ?? "." } else { std.sys.temp_dir() }
     let base = std.sys.Fs.resolve(if parent == "" { "." } else { parent.clone() })?
     let inside = base == job.context || base.starts_with("${job.context}/") || job.context == "/"
@@ -180,21 +187,13 @@ fn build_image(words: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Proce
     }
     defer { let _ = try std.sys.Fs.remove_tree(scratch) }
     let path = "$scratch/image.tar"
-    if plan is .Some(opts) {
-        let image = describe(opts, layer)
-        if job.destination == "" && loaded(job.tag, "sha256:${image.mid}", "sha256:${image.cid}") { return }
-        assemble(opts, layer, move image, path)?
-    } else {
-        let reuse = job.destination == "" && !job.frontend.contains("--no-cache")
-        let metadata = if reuse { "$scratch/result.json" } else { "" }
-        buildkit(job, path, metadata)?
-        if reuse && exported(job.tag, metadata) { return }
-    }
+    if plan is .Some(opts) { assemble(opts, layer, describe(opts, layer), path)? }
+    else { buildkit(job, path)? }
     if file_output {
         if external {
             let _ = std.sys.Fs.copy_file_with(path, job.destination, std.sys.CopyOptions { mode: .Default, overwrite: .FailIfExists })?
         } else { std.sys.Fs.rename(path, job.destination)? }
-    } else if job.destination == "-" {
+    } else {
         let fd = std.sys.Fs.open(path, .Read)?
         defer { let _ = try std.sys.Fs.close(move fd) }
         let data = std.bytes.Bytes.with_capacity(262144)
@@ -202,5 +201,5 @@ fn build_image(words: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Proce
             std.sys.Stdio.write_out(data.view_of())?
             data.clear()
         }
-    } else { child("docker", ["load", "-i", path])? }
+    }
 }
