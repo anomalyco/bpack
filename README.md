@@ -51,6 +51,9 @@ image ID matches the freshly built manifest or config digest, the image is
 already loaded. Otherwise bpack runs `docker load`. A missing tag or failed
 inspection is a miss. Native builds hash the actual layer and config before
 this check; BuildKit builds use the exporter's metadata after the solve.
+For a load from a local BuildKit socket or docker-container worker, bpack
+requests Docker tar output with uncompressed layers to avoid a compression
+round trip. Remote transports keep BuildKit's default compression.
 `--no-cache` still runs BuildKit and loads its output. Explicit OCI exports
 and registry pushes never use the local tag shortcut.
 
@@ -184,3 +187,26 @@ configuration and runs the images or checks the resulting file. It creates
 temporary image tags and removes them afterward. It leaves build caches warm.
 The large-file case is 128 MiB plus an executable. The edit case changes one
 file's size and contents in a tree of 20,000 small files plus the executable.
+
+### Example run
+
+[Raw samples](benchmarks/cli-linux-amd64.json) include the initial build,
+the digest reuse change, and the local Docker exporter (`local_docker_export`).
+Linux x86-64, Ryzen 9 9900X, Blood 0.0.3, Docker 29.6.1, Buildx 0.35.0 and
+BuildKit 0.33.1 for delegated builds. Medians in milliseconds for the last run:
+
+| Case | Docker | bpack |
+| --- | ---: | ---: |
+| Single executable | 762 | 19 |
+| 128 MiB, unchanged | 638 | 163 |
+| 20,000 files, unchanged | 1,006 | 332 |
+| One of 20,000 files changed | 4,458 | 1,714 |
+| Cached RUN | 736 | 509 |
+| RUN with --no-cache | 1,295 | 1,044 |
+| Multistage | 822 | 692 |
+
+These are end-to-end repeated builds with the image already tagged after
+warmup. The largest wins include avoiding redundant imports. Both clients
+use the same BuildKit worker for the last three rows. The uncached result is
+particularly noisy: the previous run was 1,007 ms for Docker and 1,031 ms
+for bpack, so the latest win doesn't establish a consistent uncached advantage.

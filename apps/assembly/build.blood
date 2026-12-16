@@ -109,7 +109,7 @@ fn exported(tag: str, path: str) -> bool needs { std.sys.Fs, std.sys.Process, st
     loaded(tag, mid, cid)
 }
 
-fn buildkit(job: Build, archive: str, metadata: str) needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+fn buildkit(job: Build, archive: str, metadata: str) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Invalid, std.sys.IoError } {
     let parent = std.path.parent(job.file) ?? "."
     let folder = if parent == "" { "." } else { parent.clone() }
     let name = std.path.file_name(job.file) ?? fail Invalid { why: "missing Dockerfile name" }
@@ -122,7 +122,14 @@ fn buildkit(job: Build, archive: str, metadata: str) needs { std.sys.Process, st
     }
     args.push("--output")
     if job.push { args.push("type=image,name=${job.tag},push=true") }
-    else { args.push("type=oci,name=${job.tag},dest=$archive") }
+    else if job.destination == "" {
+        // Don't compress local layers just to decompress them in Docker's loader.
+        // Keep BuildKit's compression for connections over the network.
+        let host = std.sys.Env.var("BUILDKIT_HOST") ?? ""
+        let local = host == "" || host.starts_with("unix://") || host.starts_with("docker-container://")
+        let codec = if local { ",compression=uncompressed" } else { "" }
+        args.push("type=docker$codec,name=${job.tag},dest=$archive")
+    } else { args.push("type=oci,name=${job.tag},dest=$archive") }
     child("buildctl", args)?
 }
 

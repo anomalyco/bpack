@@ -1,0 +1,764 @@
+{
+  "4fdf9a6": {
+    "small": {
+      "warmup": {
+        "bpack": 115.84,
+        "docker": 1034.79
+      },
+      "samples_ms": [
+        {
+          "docker": 584.53,
+          "bpack": 109.1
+        },
+        {
+          "bpack": 61.11,
+          "docker": 671.67
+        },
+        {
+          "docker": 644.08,
+          "bpack": 70.67
+        },
+        {
+          "bpack": 64.29,
+          "docker": 677.55
+        },
+        {
+          "docker": 591.96,
+          "bpack": 80.01
+        },
+        {
+          "bpack": 61.76,
+          "docker": 664.8
+        }
+      ],
+      "medians_ms": {
+        "docker": 654.44,
+        "bpack": 67.48
+      }
+    },
+    "run": {
+      "warmup": {
+        "bpack": 1020.48,
+        "docker": 691.91
+      },
+      "samples_ms": [
+        {
+          "docker": 621.98,
+          "bpack": 545.49
+        },
+        {
+          "bpack": 643.59,
+          "docker": 630.33
+        },
+        {
+          "docker": 593.94,
+          "bpack": 547.84
+        },
+        {
+          "bpack": 540.19,
+          "docker": 606.23
+        },
+        {
+          "docker": 780.88,
+          "bpack": 560.19
+        },
+        {
+          "bpack": 609.71,
+          "docker": 608.77
+        }
+      ],
+      "medians_ms": {
+        "docker": 615.375,
+        "bpack": 554.015
+      }
+    },
+    "uncached": {
+      "warmup": {
+        "bpack": 1233.91,
+        "docker": 1051.37
+      },
+      "samples_ms": [
+        {
+          "docker": 860.68,
+          "bpack": 834.14
+        },
+        {
+          "bpack": 825.33,
+          "docker": 914.59
+        },
+        {
+          "docker": 893.34,
+          "bpack": 844.5
+        },
+        {
+          "bpack": 828.46,
+          "docker": 937.61
+        },
+        {
+          "docker": 863.12,
+          "bpack": 871.15
+        },
+        {
+          "bpack": 834.33,
+          "docker": 924.61
+        }
+      ],
+      "medians_ms": {
+        "docker": 903.965,
+        "bpack": 834.235
+      }
+    },
+    "multi": {
+      "warmup": {
+        "bpack": 756.94,
+        "docker": 799.23
+      },
+      "samples_ms": [
+        {
+          "docker": 735.43,
+          "bpack": 661.11
+        },
+        {
+          "bpack": 640.16,
+          "docker": 726.36
+        },
+        {
+          "docker": 819.61,
+          "bpack": 661.17
+        },
+        {
+          "bpack": 722.21,
+          "docker": 754.92
+        },
+        {
+          "docker": 713.67,
+          "bpack": 644.64
+        },
+        {
+          "bpack": 662.06,
+          "docker": 728.89
+        }
+      ],
+      "medians_ms": {
+        "docker": 732.16,
+        "bpack": 661.14
+      }
+    },
+    "large": {
+      "warmup": {
+        "bpack": 957.24,
+        "docker": 4433.14
+      },
+      "samples_ms": [
+        {
+          "docker": 600.97,
+          "bpack": 698.98
+        },
+        {
+          "bpack": 662.83,
+          "docker": 595.57
+        },
+        {
+          "docker": 590.71,
+          "bpack": 682.26
+        },
+        {
+          "bpack": 679.2,
+          "docker": 591.08
+        },
+        {
+          "docker": 586.48,
+          "bpack": 678.58
+        },
+        {
+          "bpack": 676.44,
+          "docker": 808.03
+        }
+      ],
+      "medians_ms": {
+        "docker": 593.325,
+        "bpack": 678.89
+      }
+    },
+    "many": {
+      "warmup": {
+        "bpack": 1595.42,
+        "docker": 6020.22
+      },
+      "samples_ms": [
+        {
+          "docker": 928.16,
+          "bpack": 465.81
+        },
+        {
+          "bpack": 490.2,
+          "docker": 1093.16
+        },
+        {
+          "docker": 1121.97,
+          "bpack": 450.21
+        },
+        {
+          "bpack": 449.41,
+          "docker": 920.45
+        },
+        {
+          "docker": 967.19,
+          "bpack": 469.22
+        },
+        {
+          "bpack": 494.68,
+          "docker": 933.82
+        }
+      ],
+      "medians_ms": {
+        "docker": 950.505,
+        "bpack": 467.515
+      }
+    },
+    "edit": {
+      "warmup": {
+        "bpack": 1577.93,
+        "docker": 3877.31
+      },
+      "samples_ms": [
+        {
+          "docker": 4143.72,
+          "bpack": 1622.76
+        },
+        {
+          "bpack": 1573.87,
+          "docker": 4899.51
+        },
+        {
+          "docker": 4112.12,
+          "bpack": 1633.14
+        },
+        {
+          "bpack": 1585.69,
+          "docker": 4228.4
+        },
+        {
+          "docker": 4177.68,
+          "bpack": 1934.26
+        },
+        {
+          "bpack": 1646.36,
+          "docker": 4238.19
+        }
+      ],
+      "medians_ms": {
+        "docker": 4203.04,
+        "bpack": 1627.95
+      }
+    }
+  },
+  "9baea39": {
+    "small": {
+      "warmup": {
+        "bpack": 212.47,
+        "docker": 997.55
+      },
+      "samples_ms": [
+        {
+          "docker": 825.83,
+          "bpack": 17.48
+        },
+        {
+          "bpack": 16.07,
+          "docker": 832.5
+        },
+        {
+          "docker": 724.77,
+          "bpack": 19.68
+        },
+        {
+          "bpack": 19.06,
+          "docker": 729.42
+        },
+        {
+          "docker": 696.36,
+          "bpack": 22
+        },
+        {
+          "bpack": 20.92,
+          "docker": 959.24
+        }
+      ],
+      "medians_ms": {
+        "docker": 777.625,
+        "bpack": 19.37
+      }
+    },
+    "run": {
+      "warmup": {
+        "bpack": 646.85,
+        "docker": 647
+      },
+      "samples_ms": [
+        {
+          "docker": 645.96,
+          "bpack": 526.27
+        },
+        {
+          "bpack": 515.74,
+          "docker": 640.58
+        },
+        {
+          "docker": 652.37,
+          "bpack": 538.36
+        },
+        {
+          "bpack": 503.72,
+          "docker": 656.51
+        },
+        {
+          "docker": 727.12,
+          "bpack": 513.66
+        },
+        {
+          "bpack": 514.61,
+          "docker": 640.59
+        }
+      ],
+      "medians_ms": {
+        "docker": 649.165,
+        "bpack": 515.175
+      }
+    },
+    "uncached": {
+      "warmup": {
+        "bpack": 917.82,
+        "docker": 1016.16
+      },
+      "samples_ms": [
+        {
+          "docker": 1011.13,
+          "bpack": 959.93
+        },
+        {
+          "bpack": 897.66,
+          "docker": 1002.09
+        },
+        {
+          "docker": 979.51,
+          "bpack": 918.27
+        },
+        {
+          "bpack": 1146.64,
+          "docker": 1000.56
+        },
+        {
+          "docker": 1690.5,
+          "bpack": 1102.36
+        },
+        {
+          "bpack": 1132.97,
+          "docker": 1100.88
+        }
+      ],
+      "medians_ms": {
+        "docker": 1006.61,
+        "bpack": 1031.145
+      }
+    },
+    "multi": {
+      "warmup": {
+        "bpack": 4229.17,
+        "docker": 868.5
+      },
+      "samples_ms": [
+        {
+          "docker": 781.97,
+          "bpack": 658.18
+        },
+        {
+          "bpack": 766.84,
+          "docker": 758.63
+        },
+        {
+          "docker": 761.98,
+          "bpack": 652.94
+        },
+        {
+          "bpack": 713.9,
+          "docker": 1150.05
+        },
+        {
+          "docker": 761.55,
+          "bpack": 647.26
+        },
+        {
+          "bpack": 642.87,
+          "docker": 779.43
+        }
+      ],
+      "medians_ms": {
+        "docker": 770.705,
+        "bpack": 655.56
+      }
+    },
+    "large": {
+      "warmup": {
+        "bpack": 1024.31,
+        "docker": 3931.83
+      },
+      "samples_ms": [
+        {
+          "docker": 649.16,
+          "bpack": 153.23
+        },
+        {
+          "bpack": 162.35,
+          "docker": 630
+        },
+        {
+          "docker": 627.79,
+          "bpack": 156.99
+        },
+        {
+          "bpack": 157.53,
+          "docker": 634.6
+        },
+        {
+          "docker": 651.2,
+          "bpack": 156.97
+        },
+        {
+          "bpack": 157.86,
+          "docker": 633.32
+        }
+      ],
+      "medians_ms": {
+        "docker": 633.96,
+        "bpack": 157.26
+      }
+    },
+    "many": {
+      "warmup": {
+        "bpack": 1908.61,
+        "docker": 5920.39
+      },
+      "samples_ms": [
+        {
+          "docker": 1039.62,
+          "bpack": 365.15
+        },
+        {
+          "bpack": 360.67,
+          "docker": 1012.83
+        },
+        {
+          "docker": 1050.5,
+          "bpack": 352
+        },
+        {
+          "bpack": 336.57,
+          "docker": 993.58
+        },
+        {
+          "docker": 1169.25,
+          "bpack": 360.52
+        },
+        {
+          "bpack": 342.26,
+          "docker": 992.89
+        }
+      ],
+      "medians_ms": {
+        "docker": 1026.225,
+        "bpack": 356.26
+      }
+    },
+    "edit": {
+      "warmup": {
+        "bpack": 1922.72,
+        "docker": 4651.84
+      },
+      "samples_ms": [
+        {
+          "docker": 5495.27,
+          "bpack": 1788.6
+        },
+        {
+          "bpack": 1778.07,
+          "docker": 4658.81
+        },
+        {
+          "docker": 4416.9,
+          "bpack": 1721
+        },
+        {
+          "bpack": 1743.05,
+          "docker": 4573.33
+        },
+        {
+          "docker": 4442.17,
+          "bpack": 1886.93
+        },
+        {
+          "bpack": 1734.31,
+          "docker": 4500.25
+        }
+      ],
+      "medians_ms": {
+        "docker": 4536.79,
+        "bpack": 1760.56
+      }
+    }
+  },
+  "local_docker_export": {
+    "small": {
+      "warmup": {
+        "bpack": 153.8,
+        "docker": 1561.72
+      },
+      "samples_ms": [
+        {
+          "docker": 735.17,
+          "bpack": 19.14
+        },
+        {
+          "bpack": 19.25,
+          "docker": 712.91
+        },
+        {
+          "docker": 752.02,
+          "bpack": 20.11
+        },
+        {
+          "bpack": 18.82,
+          "docker": 802.83
+        },
+        {
+          "docker": 771.45,
+          "bpack": 19.73
+        },
+        {
+          "bpack": 18.82,
+          "docker": 798.88
+        }
+      ],
+      "medians_ms": {
+        "docker": 761.735,
+        "bpack": 19.195
+      }
+    },
+    "run": {
+      "warmup": {
+        "bpack": 800.64,
+        "docker": 743.92
+      },
+      "samples_ms": [
+        {
+          "docker": 1106.1,
+          "bpack": 507.61
+        },
+        {
+          "bpack": 496.61,
+          "docker": 757.32
+        },
+        {
+          "docker": 713.92,
+          "bpack": 504.72
+        },
+        {
+          "bpack": 510.03,
+          "docker": 629.9
+        },
+        {
+          "docker": 613.77,
+          "bpack": 983.48
+        },
+        {
+          "bpack": 573.21,
+          "docker": 785.02
+        }
+      ],
+      "medians_ms": {
+        "docker": 735.62,
+        "bpack": 508.82
+      }
+    },
+    "uncached": {
+      "warmup": {
+        "bpack": 1160.2,
+        "docker": 1232.91
+      },
+      "samples_ms": [
+        {
+          "docker": 1262.85,
+          "bpack": 1187.23
+        },
+        {
+          "bpack": 1139.66,
+          "docker": 1287.89
+        },
+        {
+          "docker": 1412.37,
+          "bpack": 1035.25
+        },
+        {
+          "bpack": 1020.18,
+          "docker": 1031.52
+        },
+        {
+          "docker": 1308.87,
+          "bpack": 1052.9
+        },
+        {
+          "bpack": 1026.81,
+          "docker": 1302.11
+        }
+      ],
+      "medians_ms": {
+        "docker": 1295,
+        "bpack": 1044.075
+      }
+    },
+    "multi": {
+      "warmup": {
+        "bpack": 800.95,
+        "docker": 944.04
+      },
+      "samples_ms": [
+        {
+          "docker": 797.35,
+          "bpack": 678.21
+        },
+        {
+          "bpack": 714.36,
+          "docker": 798.98
+        },
+        {
+          "docker": 821.67,
+          "bpack": 688.71
+        },
+        {
+          "bpack": 695.22,
+          "docker": 823
+        },
+        {
+          "docker": 857.04,
+          "bpack": 630.16
+        },
+        {
+          "bpack": 731.09,
+          "docker": 909.24
+        }
+      ],
+      "medians_ms": {
+        "docker": 822.335,
+        "bpack": 691.965
+      }
+    },
+    "large": {
+      "warmup": {
+        "bpack": 1007.12,
+        "docker": 1139.17
+      },
+      "samples_ms": [
+        {
+          "docker": 651.87,
+          "bpack": 159.77
+        },
+        {
+          "bpack": 165.36,
+          "docker": 613.99
+        },
+        {
+          "docker": 771.73,
+          "bpack": 163.69
+        },
+        {
+          "bpack": 162.01,
+          "docker": 896.96
+        },
+        {
+          "docker": 624.21,
+          "bpack": 161.02
+        },
+        {
+          "bpack": 166.42,
+          "docker": 622.18
+        }
+      ],
+      "medians_ms": {
+        "docker": 638.04,
+        "bpack": 162.85
+      }
+    },
+    "many": {
+      "warmup": {
+        "bpack": 1801.88,
+        "docker": 5860.57
+      },
+      "samples_ms": [
+        {
+          "docker": 1045.71,
+          "bpack": 336.97
+        },
+        {
+          "bpack": 330.92,
+          "docker": 933.45
+        },
+        {
+          "docker": 929.26,
+          "bpack": 333.25
+        },
+        {
+          "bpack": 338.8,
+          "docker": 966.13
+        },
+        {
+          "docker": 1133.63,
+          "bpack": 322.07
+        },
+        {
+          "bpack": 322.82,
+          "docker": 1061.67
+        }
+      ],
+      "medians_ms": {
+        "docker": 1005.92,
+        "bpack": 332.085
+      }
+    },
+    "edit": {
+      "warmup": {
+        "bpack": 1787.63,
+        "docker": 4406.49
+      },
+      "samples_ms": [
+        {
+          "docker": 4206.5,
+          "bpack": 1731.68
+        },
+        {
+          "bpack": 1696.17,
+          "docker": 4555.29
+        },
+        {
+          "docker": 4454.71,
+          "bpack": 2733.97
+        },
+        {
+          "bpack": 1599.26,
+          "docker": 4384.03
+        },
+        {
+          "docker": 4460.37,
+          "bpack": 1802.9
+        },
+        {
+          "bpack": 1680.14,
+          "docker": 4779.75
+        }
+      ],
+      "medians_ms": {
+        "docker": 4457.54,
+        "bpack": 1713.925
+      }
+    }
+  }
+}

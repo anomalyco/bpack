@@ -215,7 +215,7 @@ echo solved >&2
 while [ $# -gt 0 ]; do
     case "$1" in
         --metadata-file) shift; echo "$META" > "$1" ;;
-        --output) shift; echo payload > "${1##*dest=}" ;;
+        --output) shift; echo "output=$1" >&2; echo payload > "${1##*dest=}" ;;
     esac
     shift
 done
@@ -231,8 +231,11 @@ done
         assert b"solved" in result.stderr
         return result
 
-    assert b"Already loaded:" in delegated(metadata).stderr
+    cached = delegated(metadata)
+    assert b"Already loaded:" in cached.stderr
+    assert b"output=type=docker,compression=uncompressed," in cached.stderr
     assert b"imported" in delegated(metadata, "--no-cache").stderr
     assert b"imported" in delegated("{}").stderr
     assert b"imported" in delegated("invalid json").stderr
-    assert delegated(metadata, "-o", "type=oci,dest=-").stdout == b"payload\n"
+    archive = delegated(metadata, "-o", "type=oci,dest=-")
+    assert archive.stdout == b"payload\n" and b"output=type=oci," in archive.stderr
