@@ -1,0 +1,71 @@
+namespace assembly
+
+fn digest(data: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(data)) }
+
+fn descriptor(kind: str, hash: str, size: u64) -> str {
+    "{\"mediaType\":\"application/vnd.oci.image.$kind\",\"digest\":\"sha256:$hash\",\"size\":$size}"
+}
+
+fn text(mut w: tar.Writer, mut out: Vec<u8>, name: str, value: str) fails { tar.Error } {
+    let bytes = std.text.to_bytes(value)
+    w.write_entry(tar.Header.file(name, value.len()), bytes.view_of(), mut out)?
+}
+
+fn account(mut w: tar.Writer, payload: [u8]) fails { tar.Error } {
+    let _ = w.pass_data(payload)?
+}
+
+/// The layer is uncompressed, so its transport digest and rootfs diff ID coincide.
+/// Emit both OCI and Docker indices over the same payload, without copying it again.
+fn assemble(opts: Options, layer: Vec<u8>, path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tar.Error } {
+    let id = digest(layer.view_of())
+    let env = std.json.encode(opts.env)
+    let entry = std.json.encode(opts.entry)
+    let cmd = std.json.encode(opts.args)
+    let cwd = std.json.encode(opts.cwd)
+    let extra = ""
+    if opts.user != "" { extra.push(",\"User\":${std.json.encode(opts.user)}") }
+    if opts.signal != "" { extra.push(",\"StopSignal\":${std.json.encode(opts.signal)}") }
+    if opts.port != "" { extra.push(",\"ExposedPorts\":{${std.json.encode(opts.port)}:{}}") }
+    if opts.volume != "" { extra.push(",\"Volumes\":{${std.json.encode(opts.volume)}:{}}") }
+    let config = "{\"architecture\":\"${opts.arch}\",\"os\":\"linux\",\"config\":{\"Env\":$env,\"Entrypoint\":$entry,\"Cmd\":$cmd,\"WorkingDir\":$cwd$extra},\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:$id\"]}}"
+    let config_bytes = std.text.to_bytes(config)
+    let cid = digest(config_bytes.view_of())
+    let cfg = descriptor("config.v1+json", cid, config.len())
+    let blob = descriptor("layer.v1.tar", id, layer.len())
+    let manifest = "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":$cfg,\"layers\":[$blob]}"
+    let manifest_bytes = std.text.to_bytes(manifest)
+    let mid = digest(manifest_bytes.view_of())
+    let tag = std.json.encode(opts.tag)
+    let parts = opts.tag.split(":")
+    let short = std.json.encode(parts[parts.len() - 1])
+    let index = "{\"schemaVersion\":2,\"manifests\":[{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:$mid\",\"size\":${manifest.len()},\"annotations\":{\"org.opencontainers.image.ref.name\":$short,\"io.containerd.image.name\":$tag}}]}"
+    let docker = "[{\"Config\":\"blobs/sha256/$cid\",\"RepoTags\":[$tag],\"Layers\":[\"blobs/sha256/$id\"]}]"
+    let w = tar.Writer.new()
+    let out: Vec<u8> = []
+    text(mut w, mut out, "oci-layout", "{\"imageLayoutVersion\":\"1.0.0\"}")?
+    text(mut w, mut out, "index.json", index)?
+    text(mut w, mut out, "manifest.json", docker)?
+    text(mut w, mut out, "blobs/sha256/$mid", manifest)?
+    text(mut w, mut out, "blobs/sha256/$cid", config)?
+    w.begin_entry(tar.Header.file("blobs/sha256/$id", layer.len()), mut out)?
+    let end: Vec<u8> = []
+    account(mut w, layer.view_of())?
+    w.end_entry(mut end)?
+    w.finish(mut end)?
+    if path == "" {
+        std.sys.Stdio.write_out(out.view_of())?
+        std.sys.Stdio.write_out(layer.view_of())?
+        std.sys.Stdio.write_out(end.view_of())?
+    } else {
+        let fd = std.sys.Fs.open(path, .CreateNew)?
+        try {
+            std.sys.Fs.write_all(fd, out.view_of())?
+            std.sys.Fs.write_all(fd, layer.view_of())?
+            std.sys.Fs.write_all(fd, end.view_of())?
+        } catch {
+            e => { let _ = try std.sys.Fs.close(move fd); fail e },
+        }
+        std.sys.Fs.close(move fd)?
+    }
+}

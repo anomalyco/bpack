@@ -1,0 +1,108 @@
+namespace assembly
+
+/// Defer Dockerfile features that require a real frontend before writing any output.
+struct Frontend { why: str }
+
+fn literal(word: str) -> bool {
+    !word.contains("$$") && !word.contains("\\") && !word.contains("\"") &&
+        !word.contains("'") && !word.contains("`")
+}
+
+fn copy_step(mut args: Vec<str>, context: str, cwd: str, words: Vec<str>)
+    needs { std.sys.Fs } fails { Frontend, std.sys.IoError }
+{
+    if words.len() != 3 || words[1].starts_with("--") || !literal(words[1]) || !literal(words[2]) {
+        fail Frontend { why: "complex COPY" }
+    }
+    let source = words[1]
+    if source.contains("*") || source.contains("?") || source.contains("[") || source.contains(":/") {
+        fail Frontend { why: "COPY pattern" }
+    }
+    if source.starts_with("/") || source.split("/").contains("..") {
+        fail Frontend { why: "context-relative COPY required" }
+    }
+    let path = std.path.join(context, source)
+    let resolved = std.sys.Fs.resolve(path)?
+    if resolved != std.path.normalize(path) || (resolved != context && !resolved.starts_with("$context/")) {
+        fail Frontend { why: "COPY source crosses a symlink or context boundary" }
+    }
+    let st = std.sys.Fs.stat(resolved)?
+    let dst = std.path.normalize(std.path.join(cwd, words[2]))
+    if !(st.kind is .Dir) && (words[2].ends_with("/") || words[2] == "." || dst == "/") {
+        let leaf = std.path.file_name(resolved) ?? fail Frontend { why: "missing source filename" }
+        dst = std.path.join(dst, leaf)
+    }
+    if dst.contains(":/") { fail Frontend { why: "ambiguous COPY" } }
+    args.push("--copy")
+    args.push("$resolved:$dst")
+}
+
+fn recipe(job: Build) -> Options needs { std.sys.Fs } fails { Frontend, std.sys.IoError } {
+    if job.frontend.len() != 0 || job.push { fail Frontend { why: "requested BuildKit options" } }
+    let root = job.context
+    if std.sys.Fs.exists("$root/.dockerignore")? || std.sys.Fs.exists("${job.file}.dockerignore")? {
+        fail Frontend { why: "Docker ignore rules" }
+    }
+    let contents = std.sys.Fs.read_text(job.file) ?? fail Frontend { why: "cannot read Dockerfile as UTF-8" }
+    let args: Vec<str> = ["-t", job.tag.clone(), "--arch", job.arch.clone()]
+    let base = false
+    let cwd = "/"
+    let entry: Vec<str> = []
+    let cmd: Vec<str> = []
+    let port = false
+    let copy_count: u64 = 0
+    for raw in contents.split("\n") {
+        let line = raw.trim()
+        if line == "" { continue }
+        if line.starts_with("#") {
+            if line.contains("=") { fail Frontend { why: "Dockerfile directive" } }
+            continue
+        }
+        let words = line.split_whitespace()
+        if words.len() < 2 || line.ends_with("\\") { fail Frontend { why: "multiline or incomplete instruction" } }
+        let op = std.text.ascii_lower_str(words[0])
+        if !base {
+            if op != "from" || words.len() != 2 || words[1] != "scratch" {
+                fail Frontend { why: "base image or build arguments" }
+            }
+            base = true
+        } else if op == "copy" {
+            copy_step(mut args, root, cwd, words)?
+            copy_count += 1
+        } else if op == "cmd" || op == "entrypoint" {
+            let tail = std.text.strip_prefix(line, words[0]) ?? fail Frontend { why: "invalid command" }
+            let values = std.json.decode<Vec<str>>(tail.trim()) ?? fail Frontend { why: "shell form command" }
+            if op == "cmd" { cmd = move values } else { entry = move values }
+        } else if op == "env" && literal(line) {
+            for i in 1..words.len() {
+                if !words[i].contains("=") { fail Frontend { why: "legacy ENV" } }
+                args.push("--env")
+                args.push(words[i].clone())
+            }
+        } else if words.len() == 2 && literal(words[1]) {
+            if op == "workdir" && cwd == "/" {
+                cwd = std.path.normalize(std.path.join(cwd, words[1]))
+                args.push("--workdir")
+                args.push(cwd.clone())
+            } else if op == "user" {
+                args.push("--user")
+                args.push(words[1].clone())
+            } else if op == "stopsignal" {
+                args.push("--stop-signal")
+                args.push(words[1].clone())
+            } else if op == "expose" && !port && !words[1].contains("/") && !words[1].contains("-") {
+                port = true
+                args.push("--expose")
+                args.push(words[1].clone())
+            } else { fail Frontend { why: "instruction: ${words[0]}" } }
+        } else { fail Frontend { why: "instruction: ${words[0]}" } }
+    }
+    if !base || copy_count == 0 { fail Frontend { why: "no scratch COPY" } }
+    let opts = try { parse(args)? } catch {
+        Invalid { why } => fail Frontend { why: why.clone() },
+    }
+    if opts.user != "" && cwd != "/" { fail Frontend { why: "WORKDIR ownership" } }
+    opts.entry = move entry
+    opts.args = move cmd
+    opts
+}

@@ -1,0 +1,8 @@
+Package {
+    name: "assembly"
+    version: "0.1.0"
+    src: "."
+    entry: "assembly.main"
+    ffi: .Some { value: Ffi { symbols: ["llistxattr", "lgetxattr"] } }
+    deps: [Dep { name: "tar" }]
+}

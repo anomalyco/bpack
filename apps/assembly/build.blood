@@ -1,0 +1,165 @@
+namespace assembly
+
+const BUILD_HELP: str = "usage: bpack build -t IMAGE [-f Dockerfile] [--platform linux/amd64|linux/arm64] [--native|--buildkit] [--load|--push|-o type=oci,dest=FILE] CONTEXT\nDefault: load into Docker. Use dest=- for an archive on stdout.\nFull Dockerfiles use buildctl and BUILDKIT_HOST. --native rejects fallback."
+
+struct Build {
+    context: str = ""
+    file: str = ""
+    tag: str = ""
+    arch: str = "amd64"
+    destination: str = ""
+    push: bool = false
+    native: bool = false
+    force: bool = false
+    frontend: Vec<str> = []
+}
+
+fn build_args(words: Vec<str>) -> Build needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let job = Build {}
+    let i: u64 = 1
+    let output = false
+    while i < words.len() {
+        let token = words[i]
+        i += 1
+        if !token.starts_with("-") {
+            if job.context != "" { fail Invalid { why: BUILD_HELP } }
+            job.context = std.sys.Fs.resolve(token)?
+            continue
+        }
+        if token == "--native" { job.native = true; continue }
+        if token == "--buildkit" { job.force = true; continue }
+        if token == "--no-cache" { job.frontend.push("--no-cache"); continue }
+        if token == "--pull" {
+            job.frontend.push("--opt")
+            job.frontend.push("image-resolve-mode=pull")
+            continue
+        }
+        if token == "--push" || token == "--load" {
+            if output { fail Invalid { why: "choose one output" } }
+            output = true
+            job.push = token == "--push"
+            continue
+        }
+        let flag = token.clone()
+        let value = ""
+        if token.contains("=") {
+            let pair = token.split_once("=") ?? fail Invalid { why: BUILD_HELP }
+            flag = pair.before.clone()
+            value = pair.after.clone()
+        } else {
+            if i == words.len() { fail Invalid { why: "missing value for $flag" } }
+            value = words[i].clone()
+            i += 1
+        }
+        if value == "" { fail Invalid { why: "empty value for $flag" } }
+        if flag == "-t" || flag == "--tag" {
+            if job.tag != "" { fail Invalid { why: "only one tag is supported" } }
+            let leaf = std.path.file_name(value) ?? fail Invalid { why: "invalid image name" }
+            job.tag = if leaf.contains(":") { full_name(value)? } else { full_name("$value:latest")? }
+        } else if flag == "-f" || flag == "--file" {
+            job.file = value.clone()
+        } else if flag == "-o" || flag == "--output" {
+            if output { fail Invalid { why: "choose one output" } }
+            output = true
+            job.destination = std.text.strip_prefix(value, "type=oci,dest=") ?? fail Invalid { why: "expected type=oci,dest=FILE" }
+            if job.destination == "" || job.destination.contains(",") { fail Invalid { why: "invalid OCI destination" } }
+        } else if flag == "--platform" {
+            job.arch = std.text.strip_prefix(value, "linux/") ?? fail Invalid { why: "expected a Linux platform" }
+            if job.arch != "amd64" && job.arch != "arm64" { fail Invalid { why: "expected linux/amd64 or linux/arm64" } }
+        } else if flag == "--build-arg" || flag == "--target" {
+            if flag == "--build-arg" && !value.contains("=") { fail Invalid { why: "expected --build-arg KEY=VALUE" } }
+            job.frontend.push("--opt")
+            job.frontend.push(if flag == "--target" { "target=$value" } else { "build-arg:$value" })
+        } else { fail Invalid { why: "unsupported build flag: $flag" } }
+    }
+    if job.context == "" || job.tag == "" || (job.native && job.force) { fail Invalid { why: BUILD_HELP } }
+    if !(std.sys.Fs.stat(job.context)?.kind is .Dir) { fail Invalid { why: "expected a local context directory" } }
+    if job.file == "" { job.file = std.path.join(job.context, "Dockerfile") }
+    if !(std.sys.Fs.stat(job.file)?.kind is .File) { fail Invalid { why: "expected a regular Dockerfile" } }
+    job
+}
+
+fn child(program: str, args: Vec<str>) needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    for arg in args { std.sys.arg(mut cmd, arg) }
+    let result = std.sys.Process.run_status(cmd)?
+    if result.stderr != "" { std.sys.Stdio.eprintln(result.stderr) }
+    if result.stdout != "" { std.sys.Stdio.eprintln(result.stdout) }
+    if result.status != (std.sys.Exit.Code { code: 0u8 }) { fail Invalid { why: "$program failed: ${result.status}" } }
+}
+
+fn buildkit(job: Build, archive: str) needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    let parent = std.path.parent(job.file) ?? "."
+    let folder = if parent == "" { "." } else { parent.clone() }
+    let name = std.path.file_name(job.file) ?? fail Invalid { why: "missing Dockerfile name" }
+    let args: Vec<str> = ["build", "--frontend", "dockerfile.v0", "--local", "context=${job.context}",
+        "--local", "dockerfile=$folder", "--opt", "filename=$name", "--opt", "platform=linux/${job.arch}"]
+    for option in job.frontend { args.push(option.clone()) }
+    args.push("--output")
+    if job.push { args.push("type=image,name=${job.tag},push=true") }
+    else { args.push("type=oci,name=${job.tag},dest=$archive") }
+    child("buildctl", args)?
+}
+
+fn build_image(words: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Env, std.os.Libc, LinuxAttrs }
+    fails { Invalid, std.sys.IoError, tar.Error }
+{
+    let job = build_args(words)?
+    let plan: Option<Options> = if job.force { .None } else {
+        try { .Some(recipe(job)?) } catch {
+            Frontend { why } => {
+                if job.native { fail Invalid { why: "requires BuildKit: $why" } }
+                std.sys.Stdio.eprintln("requires BuildKit: $why")
+                .None
+            },
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+        }
+    }
+    if job.push {
+        std.sys.Stdio.eprintln("BuildKit: push ${job.tag}")
+        buildkit(job, "")?
+        return
+    }
+    let file_output = job.destination != "" && job.destination != "-"
+    let parent = if file_output { std.path.parent(job.destination) ?? "." } else { std.sys.temp_dir() }
+    let base = std.sys.Fs.resolve(if parent == "" { "." } else { parent.clone() })?
+    let inside = base == job.context || base.starts_with("${job.context}/") || job.context == "/"
+    if file_output && inside && std.sys.Fs.exists(job.destination)? {
+        fail Invalid { why: "existing output inside build context; choose a destination outside it" }
+    }
+    // Finish the native walk before creating a staging directory: COPY . must
+    // never include the temporary archive. Keep BuildKit staging outside too.
+    let layer: Vec<u8> = if plan is .Some(opts) {
+        std.sys.Stdio.eprintln("Blood: ${job.tag}")
+        let bytes = pack(opts)?
+        if job.destination == "-" { assemble(opts, bytes, "")?; return }
+        move bytes
+    } else {
+        std.sys.Stdio.eprintln("BuildKit: ${job.tag}")
+        []
+    }
+    let external = inside && plan is .None
+    let dir = if external { std.sys.Fs.resolve(std.sys.temp_dir())? } else { base.clone() }
+    if external && (dir == job.context || dir.starts_with("${job.context}/") || job.context == "/") {
+        fail Invalid { why: "set TMPDIR outside the build context" }
+    }
+    let scratch = try { std.os.temp_dir(dir, "assembly")? } catch {
+        std.os.Errno { code } => fail std.sys.io_of(code, dir),
+    }
+    defer { let _ = try std.sys.Fs.remove_tree(scratch) }
+    let path = "$scratch/image.tar"
+    if plan is .Some(opts) { assemble(opts, layer, path)? } else { buildkit(job, path)? }
+    if file_output {
+        if external {
+            let _ = std.sys.Fs.copy_file_with(path, job.destination, std.sys.CopyOptions { mode: .Default, overwrite: .FailIfExists })?
+        } else { std.sys.Fs.rename(path, job.destination)? }
+    } else if job.destination == "-" {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer { let _ = try std.sys.Fs.close(move fd) }
+        let data = std.bytes.Bytes.with_capacity(262144)
+        while std.sys.Fs.read_some(fd, mut data)? != 0 {
+            std.sys.Stdio.write_out(data.view_of())?
+            data.clear()
+        }
+    } else { child("docker", ["load", "-i", path])? }
+}

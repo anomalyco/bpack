@@ -1,0 +1,47 @@
+diff --git a/pkg/tar/header.blood b/pkg/tar/header.blood
+index be5882471..eb88fa571 100644
+--- a/pkg/tar/header.blood
++++ b/pkg/tar/header.blood
+@@ -503,2 +503,6 @@ pub fn build_global_pax_body_into(g: Globals, mut out: Vec<u8>) {
+ pub fn push_pax_record(mut out: Vec<u8>, key: str, value: str) {
++    push_pax_bytes(mut out, key, value)
++}
++
++pub fn push_pax_bytes(mut out: Vec<u8>, key: str, value: [u8]) {
+     let body: u64 = 1u64 + key.len + 1u64 + value.len + 1u64
+diff --git a/pkg/tar/writer.blood b/pkg/tar/writer.blood
+index b9d955e23..c4371d0cd 100644
+--- a/pkg/tar/writer.blood
++++ b/pkg/tar/writer.blood
+@@ -191,5 +191,12 @@ fn prepare_pax(w: Writer, h: Header, mut global: Vec<u8>, mut local: Vec<u8>) fa
+
++/// A SCHILY extended attribute. Values can contain arbitrary bytes including NUL.
++pub struct Xattr { name: str, value: Vec<u8> }
++
++pub fn Writer.begin_entry(mut w: Writer, h: Header, mut out: Vec<u8>) fails { Error } {
++    w.begin_entry_with_xattrs(h, [], mut out)?
++}
++
+ /// Check the entire representation before admitting the name. In particular,
+ /// a rejected extension does not reserve the name or emit a partial prelude.
+-pub fn Writer.begin_entry(mut w: Writer, h: Header, mut out: Vec<u8>) fails { Error } {
++pub fn Writer.begin_entry_with_xattrs(mut w: Writer, h: Header, attrs: Vec<Xattr>, mut out: Vec<u8>) fails { Error } {
+     let hdr = prepare_header(w, h)?
+@@ -199,2 +206,17 @@ pub fn Writer.begin_entry(mut w: Writer, h: Header, mut out: Vec<u8>) fails { Er
+     if w.format is .Pax { prepare_pax(w, hdr, mut global, mut local)? }
++    if attrs.len() > 0 {
++        let at = w.bytes_written
++        if !(w.format is .Pax) { fail Error.WrongState { at } }
++        for attr in attrs {
++            if attr.name == "" || attr.name.contains("=") || attr.name.contains("\n") {
++                fail Error.PaxMalformed { at }
++            }
++            validate_no_nul(attr.name, at)?
++            push_pax_bytes(mut local, "SCHILY.xattr.${attr.name}", attr.value.view_of())
++            if local.len() > w.opts.max_pax_bytes {
++                fail Error.TooLarge { at, what: .Pax, len: local.len(), cap: w.opts.max_pax_bytes }
++            }
++        }
++        check_pax_count(local.view_of(), at, w.opts)?
++    }
+     if w.opts.validate_paths {
