@@ -241,3 +241,26 @@ samples remain under `images.httpd`; the rerun is `apache_control`.
 Across these five cases bpack took 41% less time than local Podman from
 empty stores and 91% less with pre-pulled bases (geometric means of the
 median ratios). These Dockerfiles run short checks, not large compilations.
+
+### Rootless Buildah, `--no-cache`
+
+[Raw data](benchmarks/buildah-linux-amd64.json) · [Harness](benchmarks/podman.py)
+
+`python3 benchmarks/podman.py --engine buildah` uses the same five recipes,
+Apache hostname control, six orders, independent stores and output checks
+as the Podman comparison. Buildah 1.46.0, Linux amd64, overlay and crun.
+Median seconds; local means `buildah build` to container storage and OCI
+means `buildah build -t oci:…` to an OCI layout like bpack's.
+
+| Base | Empty: bpack | Buildah local | Buildah OCI | Pre-pulled: bpack | Buildah local | Buildah OCI |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Caddy | 1.065 | 1.353 | 1.487 | 0.052 | 0.252 | 0.215 |
+| Redis | 0.920 | 1.267 | 1.407 | 0.044 | 0.253 | 0.223 |
+| Nginx | 1.136 | 1.412 | 1.644 | 0.057 | 0.232 | 0.204 |
+| PostgreSQL | 3.322 | 3.216 | 4.153 | 0.083 | 0.249 | 0.218 |
+| Apache | 1.296 | 1.477 | 1.845 | 0.094 | 0.248 | 0.219 |
+
+Compared with local Buildah, bpack took 16% less time starting empty and
+74% less with pre-pulled bases (geometric means of median ratios).
+Local Buildah was faster on the cold PostgreSQL median. Comparing OCI
+layout to OCI layout, bpack took 29% and 71% less time respectively.

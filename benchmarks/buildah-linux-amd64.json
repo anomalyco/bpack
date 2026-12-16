@@ -1,0 +1,452 @@
+{
+  "binary": "sha256:f788cf4218ef8593f498d75d5263ff3acb6c40b7dadf90f994cd65d8cc294ad3",
+  "kernel": "7.1.3-arch1-2",
+  "images": {
+    "caddy": {
+      "dockerfile": "FROM docker.io/library/caddy:2-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424\nRUN --network=none caddy version\nCOPY payload /usr/share/caddy/index.html\n",
+      "samples_ms": [
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1171.472,
+            "buildah_local": 1445.72,
+            "buildah_oci": 1606.758
+          },
+          "prepulled": {
+            "bpack": 56.093,
+            "buildah_local": 254.559,
+            "buildah_oci": 226.277
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1075.326,
+            "buildah_oci": 1439.97,
+            "buildah_local": 1303.903
+          },
+          "prepulled": {
+            "bpack": 62.319,
+            "buildah_oci": 213.378,
+            "buildah_local": 237.547
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_local": 2339.175,
+            "bpack": 2076.615,
+            "buildah_oci": 1495.822
+          },
+          "prepulled": {
+            "buildah_local": 249.494,
+            "bpack": 48.847,
+            "buildah_oci": 215.408
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_local": 1256.501,
+            "buildah_oci": 1478.375,
+            "bpack": 997.076
+          },
+          "prepulled": {
+            "buildah_local": 249.532,
+            "buildah_oci": 214.586,
+            "bpack": 50.203
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_oci": 1457.696,
+            "bpack": 995.93,
+            "buildah_local": 1308.517
+          },
+          "prepulled": {
+            "buildah_oci": 211.006,
+            "bpack": 49.786,
+            "buildah_local": 267.795
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_oci": 1508.777,
+            "buildah_local": 1396.731,
+            "bpack": 1055.468
+          },
+          "prepulled": {
+            "buildah_oci": 602.681,
+            "buildah_local": 577.779,
+            "bpack": 53.054
+          }
+        }
+      ]
+    },
+    "redis": {
+      "dockerfile": "FROM docker.io/library/redis:7-alpine@sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446\nRUN redis-server --version\nCOPY payload /usr/local/etc/redis/bench.conf\nCMD [\"redis-server\",\"/usr/local/etc/redis/bench.conf\"]\n",
+      "samples_ms": [
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 907.088,
+            "buildah_oci": 3584.672,
+            "buildah_local": 1240.325
+          },
+          "prepulled": {
+            "bpack": 46.338,
+            "buildah_oci": 223.567,
+            "buildah_local": 250.989
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_local": 1245.187,
+            "bpack": 919.277,
+            "buildah_oci": 1378.107
+          },
+          "prepulled": {
+            "buildah_local": 255.834,
+            "bpack": 44.49,
+            "buildah_oci": 216.817
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_local": 1339.678,
+            "buildah_oci": 1397.437,
+            "bpack": 920.6
+          },
+          "prepulled": {
+            "buildah_local": 251.808,
+            "buildah_oci": 221.559,
+            "bpack": 43.9
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_oci": 1416.231,
+            "bpack": 977.971,
+            "buildah_local": 1297.799
+          },
+          "prepulled": {
+            "buildah_oci": 227.501,
+            "bpack": 43.894,
+            "buildah_local": 275.769
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_oci": 1383.78,
+            "buildah_local": 1289.338,
+            "bpack": 2800.699
+          },
+          "prepulled": {
+            "buildah_oci": 222.794,
+            "buildah_local": 246.025,
+            "bpack": 44.264
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 913.86,
+            "buildah_local": 1235.603,
+            "buildah_oci": 1479.742
+          },
+          "prepulled": {
+            "bpack": 49.928,
+            "buildah_local": 254.184,
+            "buildah_oci": 224.705
+          }
+        }
+      ]
+    },
+    "nginx": {
+      "dockerfile": "FROM docker.io/library/nginx:stable-alpine@sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90\nRUN --network=none nginx -t\nCOPY payload /usr/share/nginx/html/index.html\n",
+      "samples_ms": [
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_local": 1412.865,
+            "bpack": 1144.987,
+            "buildah_oci": 1633.753
+          },
+          "prepulled": {
+            "buildah_local": 232.244,
+            "bpack": 56.356,
+            "buildah_oci": 203.908
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_local": 1703.552,
+            "buildah_oci": 1680.317,
+            "bpack": 1116.136
+          },
+          "prepulled": {
+            "buildah_local": 225.242,
+            "buildah_oci": 203.068,
+            "bpack": 58.048
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_oci": 1646.419,
+            "bpack": 1990.772,
+            "buildah_local": 1375.76
+          },
+          "prepulled": {
+            "buildah_oci": 208.599,
+            "bpack": 55.805,
+            "buildah_local": 235.445
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_oci": 1637.82,
+            "buildah_local": 1375.974,
+            "bpack": 1226.541
+          },
+          "prepulled": {
+            "buildah_oci": 203.396,
+            "buildah_local": 231.736,
+            "bpack": 55.603
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1126.464,
+            "buildah_local": 1598.48,
+            "buildah_oci": 1685.604
+          },
+          "prepulled": {
+            "bpack": 61.334,
+            "buildah_local": 222.131,
+            "buildah_oci": 202.891
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1127.381,
+            "buildah_oci": 1641.276,
+            "buildah_local": 1410.434
+          },
+          "prepulled": {
+            "bpack": 76.877,
+            "buildah_oci": 242.158,
+            "buildah_local": 242.602
+          }
+        }
+      ]
+    },
+    "postgres": {
+      "dockerfile": "FROM docker.io/library/postgres:17-alpine@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006\nRUN postgres --version\nCOPY payload /docker-entrypoint-initdb.d/bench.sql\n",
+      "samples_ms": [
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_local": 3230.156,
+            "buildah_oci": 3989.515,
+            "bpack": 2766.129
+          },
+          "prepulled": {
+            "buildah_local": 252.007,
+            "buildah_oci": 214.242,
+            "bpack": 82.285
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_oci": 4063.56,
+            "bpack": 3283.224,
+            "buildah_local": 4307.517
+          },
+          "prepulled": {
+            "buildah_oci": 208.161,
+            "bpack": 81.115,
+            "buildah_local": 234.623
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_oci": 4150.192,
+            "buildah_local": 3171.203,
+            "bpack": 3359.942
+          },
+          "prepulled": {
+            "buildah_oci": 635.884,
+            "buildah_local": 245.141,
+            "bpack": 80.412
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 3628.856,
+            "buildah_local": 3178.014,
+            "buildah_oci": 4156.262
+          },
+          "prepulled": {
+            "bpack": 84.511,
+            "buildah_local": 240.495,
+            "buildah_oci": 207.533
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 2918.849,
+            "buildah_oci": 5258.44,
+            "buildah_local": 3201.628
+          },
+          "prepulled": {
+            "bpack": 91.871,
+            "buildah_oci": 221.611,
+            "buildah_local": 253.237
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_local": 4749.367,
+            "bpack": 3382.76,
+            "buildah_oci": 5070.974
+          },
+          "prepulled": {
+            "buildah_local": 256.089,
+            "bpack": 82.805,
+            "buildah_oci": 222.86
+          }
+        }
+      ]
+    },
+    "httpd": {
+      "dockerfile": "FROM docker.io/library/httpd:2.4-alpine@sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6\nRUN --network=none httpd -t -C \"ServerName localhost\"\nCOPY payload /usr/local/apache2/htdocs/index.html\n",
+      "samples_ms": [
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_oci": 2837.032,
+            "bpack": 1309.235,
+            "buildah_local": 1466.005
+          },
+          "prepulled": {
+            "buildah_oci": 219.476,
+            "bpack": 93.287,
+            "buildah_local": 243.015
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_oci": 1815.412,
+            "buildah_local": 1444.836,
+            "bpack": 2125.173
+          },
+          "prepulled": {
+            "buildah_oci": 219.266,
+            "buildah_local": 242.951,
+            "bpack": 91.563
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1282.687,
+            "buildah_local": 1477.845,
+            "buildah_oci": 1771.218
+          },
+          "prepulled": {
+            "bpack": 93.316,
+            "buildah_local": 243.73,
+            "buildah_oci": 216.518
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1273.424,
+            "buildah_oci": 1875.262,
+            "buildah_local": 1476.991
+          },
+          "prepulled": {
+            "bpack": 95.82,
+            "buildah_oci": 217.76,
+            "buildah_local": 252.005
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_local": 2655.163,
+            "bpack": 1239.763,
+            "buildah_oci": 1793.33
+          },
+          "prepulled": {
+            "buildah_local": 287.209,
+            "bpack": 101.817,
+            "buildah_oci": 246.164
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "buildah_local": 1628.263,
+            "buildah_oci": 2219.678,
+            "bpack": 1694.525
+          },
+          "prepulled": {
+            "buildah_local": 277.412,
+            "buildah_oci": 243.922,
+            "bpack": 94.037
+          }
+        }
+      ]
+    }
+  },
+  "buildah": "buildah version 1.46.0 (image-spec 1.1.1, runtime-spec 1.3.0)"
+}

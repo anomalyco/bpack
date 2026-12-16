@@ -1,4 +1,4 @@
-"""Rootless, paired no-cache builds with fresh and pre-pulled base images."""
+"""Rootless Podman or Buildah, paired no-cache builds with fresh and pre-pulled base images."""
 import argparse
 import itertools
 import json
@@ -14,7 +14,6 @@ import tempfile
 from standalone import ROOT, BINARY, fixture, inspect, sha, specs, timed
 
 NAMES = ["caddy", "redis", "nginx", "postgres", "httpd"]
-ORDER = list(itertools.permutations(["bpack", "podman_local", "podman_oci"]))
 
 
 def pod_env(folder):
@@ -34,22 +33,47 @@ def pod_env(folder):
     return env
 
 
-def pod(env, *args):
-    r = subprocess.run(["podman", *args], env=env, capture_output=True, timeout=90)
+def invoke(engine, env, *args):
+    r = subprocess.run([engine, *args], env=env, capture_output=True, timeout=90)
     if r.returncode:
         raise RuntimeError(r.stderr.decode()[-1200:])
     return r.stdout
 
 
-def check_local(env, tag, name, marker):
-    image, = json.loads(pod(env, "image", "inspect", tag))
-    assert image["Os"] == "linux" and image["Architecture"] == "amd64"
+def check_local(engine, env, tag, name, marker):
     path, expected = fixture(name, marker)
-    data = pod(env, "unshare", "sh", "-ec",
-               'root=$(podman image mount "$1"); cat "$root/$2"; podman image unmount "$1" >/dev/null',
-               "check", tag, path)
+    if engine == "buildah":
+        image = json.loads(invoke(engine, env, "inspect", "--type", "image", tag))["OCIv1"]
+        assert image["os"] == "linux" and image["architecture"] == "amd64"
+        script = ('id=$(buildah from --pull=never "$1"); root=$(buildah mount "$id"); '
+                  'cat "$root/$2"; buildah rm "$id" >/dev/null')
+        runtime = image["config"]
+    else:
+        image, = json.loads(invoke(engine, env, "image", "inspect", tag))
+        assert image["Os"] == "linux" and image["Architecture"] == "amd64"
+        script = 'root=$(podman image mount "$1"); cat "$root/$2"; podman image unmount "$1" >/dev/null'
+        runtime = image["Config"]
+    data = invoke(engine, env, "unshare", "sh", "-ec", script, "check", tag, path)
     assert data == expected.encode()
-    return image["Config"]
+    return runtime
+
+
+def initialize(engine, env):
+    if engine == "buildah":
+        info = json.loads(invoke(engine, env, "info"))
+        graph = Path(info["store"]["GraphRoot"])
+        assert info["host"]["rootless"] and info["store"]["ImageStore"]["number"] == 0
+        runtime = info["host"]["OCIRuntime"]
+        storage = info["store"]["GraphDriverName"]
+    else:
+        info = json.loads(invoke(engine, env, "info", "--format", "json"))
+        graph = Path(info["store"]["graphRoot"])
+        assert info["host"]["security"]["rootless"]
+        assert not invoke(engine, env, "images", "-aq").strip()
+        runtime = info["host"]["ociRuntime"]["name"]
+        storage = info["store"]["graphDriverName"]
+    assert graph.resolve().is_relative_to(Path(env["HOME"]).resolve())
+    return {"storage": storage, "runtime": runtime}
 
 
 def config(c):
@@ -58,7 +82,8 @@ def config(c):
                                          "ExposedPorts", "Volumes", "StopSignal", "Labels")}
 
 
-def pair(name, order, folder):
+def pair(engine, name, order, folder):
+    local_key, oci_key = engine + "_local", engine + "_oci"
     context = folder / "ctx"
     context.mkdir()
     spec = specs[name]["dockerfile"].replace("FROM ", "FROM docker.io/library/", 1)
@@ -67,20 +92,15 @@ def pair(name, order, folder):
     layout = folder / "oci"
     store = folder / "store"
     envs = {"bpack": {**os.environ, "BPACK_STORE": str(store), "TMPDIR": str(folder)},
-            "podman_local": pod_env(folder / "p"), "podman_oci": pod_env(folder / "q")}
+            local_key: pod_env(folder / "p"), oci_key: pod_env(folder / "q")}
     results = {}
     isolated = []
     try:
-        for key in ("podman_local", "podman_oci"):
-            # Initialize the engine outside timing, and confirm graph storage is isolated.
-            info = json.loads(pod(envs[key], "info", "--format", "json"))
-            graph = Path(info["store"]["graphRoot"])
-            assert graph.resolve().is_relative_to(Path(envs[key]["HOME"]).resolve())
-            assert info["host"]["security"]["rootless"]
-            assert not pod(envs[key], "images", "-aq").strip()
-            isolated.append(key)
-            results["storage"] = info["store"]["graphDriverName"]
-            results["runtime"] = info["host"]["ociRuntime"]["name"]
+        for key in (local_key, oci_key):
+            info = initialize(engine, envs[key])
+            if engine == "podman":
+                isolated.append(key)
+            results.update(info)
         assert not store.exists()
         for phase in ("empty", "prepulled"):
             marker = secrets.token_hex(20)
@@ -95,14 +115,14 @@ def pair(name, order, folder):
                         cmd.append("--pull")
                     target = tag
                 else:
-                    cmd = ["podman", "build", "--identity-label=false", "--format", "oci",
+                    cmd = [engine, "build", "--identity-label=false", "--format", "oci",
                            "--pull=always" if phase == "empty" else "--pull=never"]
-                    target = "localhost/" + tag if key == "podman_local" else f"oci:{layout}:{name}"
+                    target = "localhost/" + tag if key == local_key else f"oci:{layout}:{name}"
                 cmd += ["--no-cache", "--network=none", "--platform", "linux/amd64", "-t", target, str(context)]
                 times[key], hit = timed(cmd, envs[key])
                 assert not hit
             bpack = inspect(store / "docker.io/library" / tag, tag, name, marker)
-            local = check_local(envs["podman_local"], "localhost/" + tag, name, marker)
+            local = check_local(engine, envs[local_key], "localhost/" + tag, name, marker)
             exported = inspect(layout, tag, name, marker, podman_ref=name)
             assert config(bpack) == config(local) == config(exported), (bpack, local, exported)
             results[phase] = times
@@ -119,24 +139,28 @@ if __name__ == "__main__":
     if not __debug__:
         sys.exit("assertions required")
     parser = argparse.ArgumentParser()
+    parser.add_argument("--engine", choices=("podman", "buildah"), default="podman")
     parser.add_argument("names", nargs="*", default=NAMES)
     parser.add_argument("--apache-control", action="store_true", help="set ServerName for both builders to avoid the offline hostname timeout")
     args = parser.parse_args()
     if args.apache_control:
         args.names = ["httpd"]
+    engine = args.engine
+    order = list(itertools.permutations(["bpack", engine + "_local", engine + "_oci"]))
+    if args.apache_control or engine == "buildah":
         specs["httpd"]["dockerfile"] = specs["httpd"]["dockerfile"].replace("httpd -t", 'httpd -t -C "ServerName localhost"')
     rows = {n: {"dockerfile": specs[n]["dockerfile"].replace("FROM ", "FROM docker.io/library/", 1),
                 "samples_ms": []} for n in args.names}
-    report = dict(binary=sha(BINARY.read_bytes()), kernel=platform.release(),
-                  podman=subprocess.check_output(["podman", "--version"], text=True).strip(), images=rows)
-    output = ROOT / "target" / ("podman-apache-control.json" if args.apache_control else "podman-results.json")
+    report = {"binary": sha(BINARY.read_bytes()), "kernel": platform.release(), "images": rows,
+              engine: subprocess.check_output([engine, "--version"], text=True).strip()}
+    output = ROOT / "target" / (engine + ("-apache-control.json" if args.apache_control else "-results.json"))
     for i in range(6):
         for j, name in enumerate(rows):
             with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
-                sample = pair(name, ORDER[(i + j) % 6], Path(tmp))
+                sample = pair(engine, name, order[(i + j) % 6], Path(tmp))
             print(name, i+1, sample, flush=True)
             rows[name]["samples_ms"].append(sample)
             output.write_text(json.dumps(report, indent=2) + "\n")
     for name, row in rows.items():
         for phase in ("empty", "prepulled"):
-            print(name, phase, {k: statistics.median(s[phase][k] for s in row["samples_ms"]) for k in ORDER[0]})
+            print(name, phase, {k: statistics.median(s[phase][k] for s in row["samples_ms"]) for k in order[0]})
