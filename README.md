@@ -164,5 +164,26 @@ Both sides got the same inputs and alternated running first. An edit reran
 `COPY`. `--no-cache` reran every command, keeping downloaded layers and
 unpacked base images. **These are rebuild numbers.** Docker won all ten
 warmups: it had cached bases while bpack started with a new store for each
-image. No equivalent cold-pull comparison was made. Times are for these
+image. The separate cold-pull results follow. Times are for these
 small application changes, not arbitrary compilations or image pushes.
+
+### Cold base images
+
+[Raw samples](benchmarks/cold-linux-amd64.json) · [Harness](benchmarks/cold.py)
+
+| Base | Docker Buildx | bpack |
+| --- | ---: | ---: |
+| Caddy | 1.896 s | 2.016 s |
+| Redis | 1.966 s | 2.143 s |
+| Nginx | 2.176 s | 2.558 s |
+| PostgreSQL | 3.846 s | 4.965 s |
+| Apache HTTP Server | 2.241 s | 2.524 s |
+
+Run `python3 benchmarks/cold.py`. Each of six alternating pairs per image
+uses a fresh bpack store and a disposable Docker container builder with
+zero cached bytes. Both use `--pull --no-cache`. Medians include registry
+downloads, unpacking, RUN, COPY and local OCI export. Builder bootstrap,
+verification and cleanup are outside the timer. The cold test uses Docker's
+container driver to isolate caches, unlike the warm test's default driver.
+Docker won 27 of 30 pairs. Across these five images, bpack took 14.6% longer
+(geometric mean of median time ratios).
