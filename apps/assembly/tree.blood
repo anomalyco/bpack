@@ -55,45 +55,13 @@ fn add(mut tree: Tree, opts: Options, src: str, dst: str, depth: u64)
     if dst == "" && !(st.kind is .Dir) { fail Invalid { why: "only a directory can map to /" } }
     if dst != "" {
         let owner = ownership(mut tree, opts, dst)
-        let h = Entry { path: dst.clone() }
-        h.uid = owner.uid
-        h.gid = owner.gid
-        h.mode = (st.mode & 4095).to_u32()
-        if st.kind is .Dir {
-            h.path.push("/")
-            h.kind = .Directory
-            if depth == 0 { h.mode = 493 }
-            let _ = tree.dirs.insert(dst.clone())
-        } else {
-            let _ = tree.leaves.insert(dst.clone())
-            if st.kind is .Symlink {
-                h.kind = .Symlink
-                h.link = std.sys.Fs.read_link(src)?
-            } else if st.kind is .File {
-                let key = Inode { dev: st.dev, ino: st.inode, uid: owner.uid, gid: owner.gid }
-                if st.inode != 0 && tree.links.contains(key) {
-                    h.kind = .Hardlink
-                    h.link = tree.links.get(key) ?? fail Invalid { why: "missing hardlink: $dst" }
-                } else {
-                    h.size = st.len
-                    if st.inode != 0 { tree.links.insert(key, dst.clone()) }
-                }
-            } else { fail Invalid { why: "unsupported file: $src" } }
-        }
-        let attrs = attributes(src, mut tree.names, mut tree.value)?
-        header(mut tree.data, h, attrs)?
-        if h.kind is .Regular {
-            let bytes = std.sys.Fs.read(src)?
-            if bytes.len() != h.size { fail Invalid { why: "file size changed: $src" } }
-            tree.data.push_bytes(bytes.view_of())
-            pad(mut tree.data)
-        }
+        let mode: Option<u32> = if depth == 0 && st.kind is .Dir { .Some(493) } else { .None }
+        if st.kind is .Dir { let _ = tree.dirs.insert(dst.clone()) }
+        else { let _ = tree.leaves.insert(dst.clone()) }
+        emit_path(mut tree, src, dst, st, CopyMode { owner, mode })?
     }
     if st.kind is .Dir {
-        let entries = std.sys.Fs.list(src)?
-        let names: Vec<str> = [e.name.clone() for e in entries]
-        names.sort()
-        for name in names {
+        for name in list_names(src)? {
             check_name(name)?
             let path = if dst == "" { name.clone() } else { "$dst/$name" }
             add(mut tree, opts, "$src/$name", path, depth + 1)?

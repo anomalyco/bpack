@@ -1,0 +1,200 @@
+namespace assembly
+
+struct Rule { parts: Vec<str>, include: bool }
+
+fn read_rules(job: Build) -> Vec<Rule> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let file = "${job.file}.dockerignore"
+    if !std.sys.Fs.exists(file)? { file = "${job.context}/.dockerignore" }
+    let rules: Vec<Rule> = []
+    if !std.sys.Fs.exists(file)? { return rules }
+    let text = std.sys.Fs.read_text(file) ?? fail Invalid { why: "cannot read $file" }
+    for line in text.split("\n") {
+        if line.starts_with("#") || line.trim() == "" { continue }
+        let pattern = line.trim()
+        let include = pattern.starts_with("!")
+        if include { pattern = std.text.strip_prefix(pattern, "!") ?? "" }
+        if pattern == "" { fail Invalid { why: "empty ignore pattern" } }
+        let name = std.path.normalize(pattern)
+        if name != "." && name != "/" {
+            let clean = std.text.strip_prefix(name, "/") ?? name.clone()
+            rules.push(Rule { parts: clean.split("/"), include })
+        }
+    }
+    rules
+}
+
+fn component_match(pattern: str, name: str) -> bool fails { Invalid } {
+    let i: u64 = 0
+    let j: u64 = 0
+    let retry: u64 = 0
+    let next: u64 = 0
+    while j < name.len() {
+        if i < pattern.len() {
+            let c = pattern.byte(i)
+            if c == '*' {
+                i += 1
+                next = i
+                retry = j
+                continue
+            }
+            if c == '[' {
+                i += 1
+                let neg = i < pattern.len() && pattern.byte(i) == '^'
+                if neg { i += 1 }
+                let hit = false
+                while i < pattern.len() && pattern.byte(i) != ']' {
+                    let lo = pattern.byte(i)
+                    i += 1
+                    let hi = lo
+                    if i + 1 < pattern.len() && pattern.byte(i) == '-' && pattern.byte(i+1) != ']' {
+                        hi = pattern.byte(i+1)
+                        i += 2
+                    }
+                    if name.byte(j) >= lo && name.byte(j) <= hi { hit = true }
+                }
+                if i >= pattern.len() { fail Invalid { why: "bad pattern: $pattern" } }
+                if hit != neg { j += 1; i += 1; continue }
+            } else if c == '?' || c == name.byte(j) { i += 1; j += 1; continue }
+        }
+        if next == 0 { return false }
+        retry += 1
+        j = retry
+        i = next
+    }
+    while i < pattern.len() && pattern.byte(i) == '*' { i += 1 }
+    i == pattern.len()
+}
+
+fn matches(parts: Vec<str>, name: Vec<str>) -> bool fails { Invalid } {
+    let i: u64 = 0
+    let j: u64 = 0
+    let next: u64 = 0
+    let retry: u64 = 0
+    while j < name.len() {
+        if i == parts.len() { return true }
+        if parts[i] == "**" { i += 1; next = i; retry = j; continue }
+        if component_match(parts[i], name[j])? { i += 1; j += 1; continue }
+        if next == 0 { return false }
+        retry += 1
+        j = retry
+        i = next
+    }
+    i == parts.len()
+}
+
+fn excluded(rules: Vec<Rule>, name: str) -> bool fails { Invalid } {
+    if name == "." || rules.len() == 0 { return false }
+    let parts = name.split("/")
+    let skip = false
+    for rule in rules {
+        if matches(rule.parts, parts)? { skip = !rule.include }
+    }
+    skip
+}
+
+fn sources(root: str, raw: str) -> Vec<str> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let clean = std.text.strip_prefix(raw, "/") ?? raw.clone()
+    if raw == "" || clean.split("/").contains("..") { fail Invalid { why: "invalid COPY source $raw" } }
+    let pattern = std.path.normalize(clean)
+    let current: Vec<str> = ["."]
+    for part in pattern.split("/") {
+        let paths: Vec<str> = []
+        for dir in current {
+            let base = below(root, dir)?
+            if part.contains("*") || part.contains("?") || part.contains("[") {
+                for leaf in list_names(base)? {
+                    if component_match(part, leaf)? { paths.push(std.path.normalize("$dir/$leaf")) }
+                }
+            } else { paths.push(std.path.normalize("$dir/$part")) }
+        }
+        current = move paths
+    }
+    if current.len() == 0 { fail Invalid { why: "no match for $raw" } }
+    current
+}
+
+fn copy_tree(mut tree: Tree, rules: Vec<Rule>, root: str, name: str, dst: str, attrs: CopyMode, depth: u64)
+    needs { std.sys.Fs, LinuxAttrs } fails { Invalid, std.sys.IoError }
+{
+    if depth > 256 { fail Invalid { why: "COPY depth exceeded" } }
+    let source = "$root/$name"
+    let st = std.sys.Fs.stat(source)?
+    if dst != "" && !excluded(rules, name)? { emit_path(mut tree, source, dst, st, attrs)? }
+    if st.kind is .Dir {
+        for child in list_names(source)? {
+            let rel = if name == "." { child.clone() } else { "$name/$child" }
+            let target = if dst == "" { child.clone() } else { "$dst/$child" }
+            copy_tree(mut tree, rules, root, rel, target, attrs, depth + 1)?
+        }
+    }
+}
+
+fn stage_index(stages: Vec<Stage>, name: str) -> u64 fails { Invalid } {
+    for i in 0..stages.len() {
+        if name == "$i" || (name != "" && stages[i].name == name) { return i }
+    }
+    fail Invalid { why: "unknown stage: $name" }
+}
+
+fn copy_step_layer(ws: Workspace, mut stages: Vec<Stage>, mut s: Stage, context: str, rules: Vec<Rule>, body: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { Invalid, std.sys.IoError }
+{
+    let tail = body.clone()
+    let attrs = CopyMode {}
+    let from = ""
+    while tail.starts_with("--") {
+        let pair = tail.split_once(" ") ?? fail Invalid { why: "incomplete COPY" }
+        let flag = pair.before.split_once("=") ?? fail Invalid { why: "COPY flags require a value" }
+        if flag.before == "--from" {
+            if flag.after == "" { fail Invalid { why: "missing stage" } }
+            from = flag.after.clone()
+        } else if flag.before == "--chmod" {
+            let bits: u32 = 0
+            if flag.after.len() == 0 || flag.after.len() > 4 { fail Invalid { why: "bad mode" } }
+            for i in 0..flag.after.len() {
+                let c = flag.after.byte(i)
+                if c < '0' || c > '7' { fail Invalid { why: "expected octal mode" } }
+                bits = bits * 8 + (c - 48).to_u32()
+            }
+            attrs.mode = .Some(bits)
+        } else if flag.before == "--chown" {
+            let ids = flag.after.split(":")
+            if ids.len() > 2 { fail Invalid { why: "expected uid:gid" } }
+            attrs.owner = Owner { uid: number(ids[0], 4294967294)?, gid: number(ids[ids.len()-1], 4294967294)? }
+        } else { fail Invalid { why: "unsupported COPY flag: ${flag.before}" } }
+        tail = pair.after.trim()
+    }
+    let args = if tail.starts_with("[") { strings_of(tail)? } else { words_of(tail, variable_map(stage_env(s)?))? }
+    if args.len() < 2 { fail Invalid { why: "COPY requires sources and destination" } }
+    let last = args.len() - 1
+    let root = context.clone()
+    if from != "" {
+        let id = stage_index(stages, from)?
+        materialize(ws, mut stages[id])?
+        root = stages[id].dir.clone()
+    }
+    let base = std.path.normalize(std.path.join(workdir(s), args[last]))
+    let as_dir = args[last].ends_with("/") || args[last] == "." || base == "/" || base == workdir(s)
+    let paths: Vec<str> = []
+    for i in 0..last {
+        for name in sources(root, args[i])? {
+            if from == "" && excluded(rules, name)? { continue }
+            paths.push(name.clone())
+        }
+    }
+    if paths.len() == 0 { fail Invalid { why: "all COPY inputs are excluded" } }
+    if paths.len() > 1 && !as_dir { fail Invalid { why: "multiple sources require a directory" } }
+    if !as_dir { as_dir = path_kind(ws, mut s, base)? == "dir" }
+    let tree = Tree {}
+    for name in paths {
+        let source = below(root, name)?
+        let dst = image_path(base)?
+        if as_dir && !(std.sys.Fs.stat(source)?.kind is .Dir) {
+            dst = std.path.join(dst, std.path.file_name(name) ?? fail Invalid { why: "no file name" })
+        }
+        if from == "" { copy_tree(mut tree, rules, root, name, dst, attrs, 0)? }
+        else { copy_tree(mut tree, [], root, name, dst, attrs, 0)? }
+    }
+    let Tree { data, .. } = move tree
+    add_layer(ws, mut s, move data)?
+}

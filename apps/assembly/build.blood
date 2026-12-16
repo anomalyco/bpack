@@ -100,7 +100,7 @@ fn local_layout(job: Build) -> str needs { std.sys.Env, std.sys.Fs } fails { Inv
     path
 }
 
-fn build_image(words: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, LinuxAttrs, LinuxBuild }
+fn build_image(words: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Time, http.HostLookup, tls.Aes }
     fails { Invalid, std.sys.IoError }
 {
     let job = build_args(words)?

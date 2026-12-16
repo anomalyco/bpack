@@ -1,0 +1,159 @@
+namespace assembly
+
+@derive(Copy, Eq)
+struct Stamp {
+    mode: u16
+    uid: u32
+    gid: u32
+    ino: u64
+    sec: i64
+    nsec: i64
+}
+
+fn stamp(path: str) -> Stamp needs { std.os.Libc } fails { std.sys.IoError } {
+    let st = try { std.os.lstat(path)? } catch {
+        std.os.Errno { code } => fail std.sys.io_of(code, path),
+    }
+    let t = std.sys.stat_ctime(st)
+    Stamp { mode: std.sys.stat_mode(st), uid: std.sys.stat_uid(st), gid: std.sys.stat_gid(st),
+        ino: std.sys.stat_ino(st), sec: t.sec, nsec: t.nsec }
+}
+
+fn scan(mut files: Map<str,Stamp>, root: str, rel: str, depth: u64)
+    needs { std.sys.Fs, std.os.Libc } fails { Invalid, std.sys.IoError }
+{
+    if depth > 256 { fail Invalid { why: "stage tree too deep" } }
+    for item in std.sys.Fs.list("$root/$rel")? {
+        let name = if rel == "" { item.name.clone() } else { "$rel/${item.name}" }
+        let meta = stamp("$root/$name")?
+        if (meta.mode & 0xf000) == 0x4000 { scan(mut files, root, name, depth + 1)? }
+        files.insert(move name, meta)
+    }
+}
+
+fn delta(ws: Workspace, root: str, old: Map<str,Stamp>) -> Vec<u8> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { Invalid, std.sys.IoError } {
+    let files: Map<str,Stamp> = Map.new()
+    scan(mut files, root, "", 0)?
+    let removed: Vec<str> = []
+    let changed: Vec<str> = []
+    for path in old.keys_view() {
+        if files.get_view(path) is .Some(after) && old.get_view(path) is .Some(before) {
+            if (after.mode & 0xf000) == (before.mode & 0xf000) { continue }
+        }
+        let parent = std.path.parent(path) ?? ""
+        if parent != "" {
+            let st = files.get(parent) ?? continue
+            if (st.mode & 0xf000) != 0x4000 { continue }
+        }
+        let leaf = std.path.file_name(path) ?? fail Invalid { why: "invalid removed path" }
+        removed.push(std.path.join(parent, ".wh.$leaf"))
+    }
+    for name in files.keys_view() {
+        let st = files.get(name) ?? continue
+        if old.get_view(name) is .Some(prev) {
+            if st.mode == prev.mode && st.uid == prev.uid && st.gid == prev.gid &&
+                ((st.mode & 0xf000) == 0x4000 || (st.ino == prev.ino && st.sec == prev.sec && st.nsec == prev.nsec)) { continue }
+        }
+        changed.push(name.clone())
+    }
+    let tree = Tree {}
+    removed.sort()
+    for path in removed {
+        header(mut tree.data, Entry { path: path.clone(), mode: 384 }, [])?
+    }
+    changed.sort()
+    for path in changed {
+        let meta = files.get(path) ?? continue
+        let owner = Owner { uid: if ws.uids > 1 { meta.uid.to_u64() } else { 0 },
+            gid: if ws.gids > 1 { meta.gid.to_u64() } else { 0 } }
+        emit_path(mut tree, "$root/$path", path, std.sys.Fs.stat("$root/$path")?, CopyMode { owner })?
+    }
+    let Tree { data, .. } = move tree
+    data
+}
+
+/// Namespace mount points are never allowed to be host-traversing symlinks.
+/// Remove only the temporary files and empty directories created here.
+fn prepare(root: str, offline: bool) -> Vec<str> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let created: Vec<str> = []
+    let dirs: Vec<str> = ["proc", "dev", "etc"]
+    for dir in dirs {
+        let path = "$root/$dir"
+        if !std.sys.Fs.exists(path)? {
+            std.sys.Fs.create_dir_mode(path, 493)?
+            created.push(path.clone())
+        } else if !(std.sys.Fs.stat(path)?.kind is .Dir) { fail Invalid { why: "invalid mount point: $dir" } }
+    }
+    let hosts = "$root/etc/hosts"
+    if !std.sys.Fs.exists(hosts)? {
+        std.sys.Fs.write(hosts, std.text.to_bytes("127.0.0.1 localhost bpack\n::1 localhost\n"))?
+        created.push(hosts.clone())
+    }
+    let dns = "$root/etc/resolv.conf"
+    if !offline && !std.sys.Fs.exists(dns)? && std.sys.Fs.exists("/etc/resolv.conf")? {
+        std.sys.Fs.write(dns, std.sys.Fs.read("/etc/resolv.conf")?)?
+        created.push(dns.clone())
+    }
+    created
+}
+
+fn cached_step(ws: Workspace, mut s: Stage, path: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { Invalid, std.sys.IoError } {
+    let info = std.sys.Fs.read_text(path) ?? return false
+    if info == "empty" { return true }
+    let d = blob_info(json(info) ?? return false) ?? return false
+    if d.media != TAR_TYPE { return false }
+    d.diff = d.id.clone()
+    let bytes: Option<Vec<u8>> = try verified(blob_path(ws.cache, d.id), d)
+    if bytes is .None { return false }
+    append_layer(ws, mut s, move d, true)?
+    true
+}
+
+fn run_step(job: Build, ws: Workspace, mut s: Stage, text: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { Invalid, std.sys.IoError } {
+    if job.arch != "amd64" { fail Invalid { why: "RUN requires a native amd64 stage" } }
+    let user = config_string(s, "User", "")
+    if user != "" && user != "root" && user != "0" && user != "0:0" && user != "root:root" {
+        fail Invalid { why: "RUN as $user not supported" }
+    }
+    let body = text.clone()
+    let offline = job.offline
+    while body.starts_with("--") {
+        let pair = body.split_once(" ") ?? fail Invalid { why: "missing command" }
+        if pair.before != "--network=none" { fail Invalid { why: "unsupported RUN flag: ${pair.before}" } }
+        offline = true
+        body = pair.after.trim()
+    }
+    let argv = command(s, body)?
+    let env = stage_env(s)?
+    let cwd = workdir(s)
+    let inputs: Vec<str> = ["blood-run-2", job.arch.clone(), ancestry(s), cwd.clone(),
+        std.json.encode(env), std.json.encode(argv), "${ws.uids}:${ws.gids}:$offline"]
+    let receipt = "${ws.cache}/runs/${sha(std.json.encode(inputs))}"
+    if !job.nocache && cached_step(ws, mut s, receipt)? {
+        std.sys.Stdio.eprintln("  cached")
+        return
+    }
+    materialize(ws, mut s)?
+    let before: Map<str,Stamp> = Map.new()
+    scan(mut before, s.dir, "", 0)?
+    let created = prepare(s.dir, offline)?
+    run_isolated(ws, s.dir, cwd, argv, env, offline)?
+    for i in 0..created.len() {
+        let path = created[created.len() - i - 1]
+        if path.starts_with("${s.dir}/etc/") && !(std.sys.Fs.stat("${s.dir}/etc")?.kind is .Dir) { fail Invalid { why: "RUN replaced /etc" } }
+        if std.sys.Fs.exists(path)? {
+            if std.sys.Fs.stat(path)?.kind is .Dir {
+                let _ = try std.os.rmdir(path)
+            } else { std.sys.Fs.remove(path)? }
+        }
+    }
+    let data = delta(ws, s.dir, before)?
+    let info = "empty"
+    if data.len() != 0 {
+        finish_tar(mut data)
+        let d = save_layer(ws, data)?
+        info = blob_json(d)
+        append_layer(ws, mut s, move d, false)?
+    }
+    std.sys.Fs.write(receipt, std.text.to_bytes(info))?
+}

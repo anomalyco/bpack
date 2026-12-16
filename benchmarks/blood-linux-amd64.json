@@ -1,0 +1,1322 @@
+{
+  "alpine": {
+    "binary": "sha256:ede6c433ff7d31e83d85b595ab1771f330e8579da4464d0d218f9b134070b518",
+    "kernel": "7.1.3-arch1-2",
+    "builder": "default",
+    "docker": "29.6.1",
+    "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+    "reference": "alpine:3.22",
+    "digest": "sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63",
+    "dockerfile": "FROM alpine:3.22@sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63\nCOPY payload /test.sh\nRUN sh -n /test.sh\nCMD [\"sh\",\"/test.sh\"]\n",
+    "warmup": [
+      {
+        "first": "bpack",
+        "bpack": 1056.259,
+        "run_cached": false,
+        "docker": 600.857
+      }
+    ],
+    "unchanged": [
+      {
+        "first": "bpack",
+        "bpack": 7.474,
+        "run_cached": true,
+        "docker": 196.644
+      },
+      {
+        "first": "docker",
+        "docker": 193.716,
+        "bpack": 7.063,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 6.475,
+        "run_cached": true,
+        "docker": 203.987
+      },
+      {
+        "first": "docker",
+        "docker": 202.176,
+        "bpack": 7.569,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 6.913,
+        "run_cached": true,
+        "docker": 197.772
+      },
+      {
+        "first": "docker",
+        "docker": 226.908,
+        "bpack": 7.594,
+        "run_cached": true
+      }
+    ],
+    "edit": [
+      {
+        "first": "bpack",
+        "bpack": 102.819,
+        "run_cached": false,
+        "docker": 575.505
+      },
+      {
+        "first": "docker",
+        "docker": 583.046,
+        "bpack": 54.623,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 32.456,
+        "run_cached": false,
+        "docker": 632.582
+      },
+      {
+        "first": "docker",
+        "docker": 638.215,
+        "bpack": 54.588,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 32.653,
+        "run_cached": false,
+        "docker": 601.183
+      },
+      {
+        "first": "docker",
+        "docker": 616.138,
+        "bpack": 52.765,
+        "run_cached": false
+      }
+    ],
+    "no_cache": [
+      {
+        "first": "bpack",
+        "bpack": 32.377,
+        "run_cached": false,
+        "docker": 578.588
+      },
+      {
+        "first": "docker",
+        "docker": 601.736,
+        "bpack": 51.834,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 41.478,
+        "run_cached": false,
+        "docker": 605.326
+      },
+      {
+        "first": "docker",
+        "docker": 596.841,
+        "bpack": 63.815,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 32.659,
+        "run_cached": false,
+        "docker": 560.28
+      },
+      {
+        "first": "docker",
+        "docker": 593.052,
+        "bpack": 52.208,
+        "run_cached": false
+      }
+    ]
+  },
+  "busybox": {
+    "binary": "sha256:ede6c433ff7d31e83d85b595ab1771f330e8579da4464d0d218f9b134070b518",
+    "kernel": "7.1.3-arch1-2",
+    "builder": "default",
+    "docker": "29.6.1",
+    "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+    "reference": "busybox:1.37",
+    "digest": "sha256:aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a",
+    "dockerfile": "FROM busybox:1.37@sha256:aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a\nCOPY payload /test.sh\nRUN sh -n /test.sh\nCMD [\"sh\",\"/test.sh\"]\n",
+    "warmup": [
+      {
+        "first": "docker",
+        "docker": 575.425,
+        "bpack": 751.475,
+        "run_cached": false
+      }
+    ],
+    "unchanged": [
+      {
+        "first": "docker",
+        "docker": 191.415,
+        "bpack": 7.393,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 6.787,
+        "run_cached": true,
+        "docker": 210.475
+      },
+      {
+        "first": "docker",
+        "docker": 196.12,
+        "bpack": 7.315,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 6.663,
+        "run_cached": true,
+        "docker": 198.496
+      },
+      {
+        "first": "docker",
+        "docker": 222.392,
+        "bpack": 7.54,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 6.795,
+        "run_cached": true,
+        "docker": 194.788
+      }
+    ],
+    "edit": [
+      {
+        "first": "docker",
+        "docker": 628.954,
+        "bpack": 63.857,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 33.352,
+        "run_cached": false,
+        "docker": 533.823
+      },
+      {
+        "first": "docker",
+        "docker": 587.636,
+        "bpack": 50.453,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 46.086,
+        "run_cached": false,
+        "docker": 664.211
+      },
+      {
+        "first": "docker",
+        "docker": 637.173,
+        "bpack": 51.758,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 31.811,
+        "run_cached": false,
+        "docker": 564.075
+      }
+    ],
+    "no_cache": [
+      {
+        "first": "docker",
+        "docker": 600.344,
+        "bpack": 56.251,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 34.478,
+        "run_cached": false,
+        "docker": 586.248
+      },
+      {
+        "first": "docker",
+        "docker": 619.479,
+        "bpack": 54.573,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 31.527,
+        "run_cached": false,
+        "docker": 638.839
+      },
+      {
+        "first": "docker",
+        "docker": 611.957,
+        "bpack": 54.105,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 31.652,
+        "run_cached": false,
+        "docker": 580.472
+      }
+    ]
+  },
+  "caddy": {
+    "binary": "sha256:ede6c433ff7d31e83d85b595ab1771f330e8579da4464d0d218f9b134070b518",
+    "kernel": "7.1.3-arch1-2",
+    "builder": "default",
+    "docker": "29.6.1",
+    "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+    "reference": "caddy:2-alpine",
+    "digest": "sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424",
+    "dockerfile": "FROM caddy:2-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424\nRUN --network=none caddy version\nCOPY payload /usr/share/caddy/index.html\n",
+    "warmup": [
+      {
+        "first": "bpack",
+        "bpack": 1918.318,
+        "run_cached": false,
+        "docker": 466.641
+      }
+    ],
+    "unchanged": [
+      {
+        "first": "bpack",
+        "bpack": 8.24,
+        "run_cached": true,
+        "docker": 187.929
+      },
+      {
+        "first": "docker",
+        "docker": 199.812,
+        "bpack": 7.554,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 8.083,
+        "run_cached": true,
+        "docker": 221.201
+      },
+      {
+        "first": "docker",
+        "docker": 194.506,
+        "bpack": 7.475,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.219,
+        "run_cached": true,
+        "docker": 191.366
+      },
+      {
+        "first": "docker",
+        "docker": 201.122,
+        "bpack": 7.565,
+        "run_cached": true
+      }
+    ],
+    "edit": [
+      {
+        "first": "bpack",
+        "bpack": 18.823,
+        "run_cached": true,
+        "docker": 370.715
+      },
+      {
+        "first": "docker",
+        "docker": 354.498,
+        "bpack": 25.053,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 19.49,
+        "run_cached": true,
+        "docker": 394.479
+      },
+      {
+        "first": "docker",
+        "docker": 355.175,
+        "bpack": 18.888,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 18.577,
+        "run_cached": true,
+        "docker": 427.786
+      },
+      {
+        "first": "docker",
+        "docker": 432.554,
+        "bpack": 18.462,
+        "run_cached": true
+      }
+    ],
+    "no_cache": [
+      {
+        "first": "bpack",
+        "bpack": 52.788,
+        "run_cached": false,
+        "docker": 550.409
+      },
+      {
+        "first": "docker",
+        "docker": 496.994,
+        "bpack": 61.046,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 51.185,
+        "run_cached": false,
+        "docker": 498.216
+      },
+      {
+        "first": "docker",
+        "docker": 493.602,
+        "bpack": 52.492,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 54.209,
+        "run_cached": false,
+        "docker": 515.37
+      },
+      {
+        "first": "docker",
+        "docker": 492.152,
+        "bpack": 52.995,
+        "run_cached": false
+      }
+    ]
+  },
+  "httpd": {
+    "binary": "sha256:ede6c433ff7d31e83d85b595ab1771f330e8579da4464d0d218f9b134070b518",
+    "kernel": "7.1.3-arch1-2",
+    "builder": "default",
+    "docker": "29.6.1",
+    "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+    "reference": "httpd:2.4-alpine",
+    "digest": "sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6",
+    "dockerfile": "FROM httpd:2.4-alpine@sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6\nRUN --network=none httpd -t\nCOPY payload /usr/local/apache2/htdocs/index.html\n",
+    "warmup": [
+      {
+        "first": "docker",
+        "docker": 421.075,
+        "bpack": 2408.66,
+        "run_cached": false
+      }
+    ],
+    "unchanged": [
+      {
+        "first": "docker",
+        "docker": 207.689,
+        "bpack": 7.485,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.305,
+        "run_cached": true,
+        "docker": 198.86
+      },
+      {
+        "first": "docker",
+        "docker": 217.196,
+        "bpack": 7.55,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.252,
+        "run_cached": true,
+        "docker": 226.97
+      },
+      {
+        "first": "docker",
+        "docker": 199.236,
+        "bpack": 7.606,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 6.902,
+        "run_cached": true,
+        "docker": 201.207
+      }
+    ],
+    "edit": [
+      {
+        "first": "docker",
+        "docker": 373.557,
+        "bpack": 23.067,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 19.047,
+        "run_cached": true,
+        "docker": 382.894
+      },
+      {
+        "first": "docker",
+        "docker": 351.406,
+        "bpack": 23.274,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 18.62,
+        "run_cached": true,
+        "docker": 402.81
+      },
+      {
+        "first": "docker",
+        "docker": 427.286,
+        "bpack": 19.816,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 18.843,
+        "run_cached": true,
+        "docker": 407.451
+      }
+    ],
+    "no_cache": [
+      {
+        "first": "docker",
+        "docker": 587.531,
+        "bpack": 115.022,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 105.809,
+        "run_cached": false,
+        "docker": 509.103
+      },
+      {
+        "first": "docker",
+        "docker": 534.201,
+        "bpack": 128.282,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 117.963,
+        "run_cached": false,
+        "docker": 519.874
+      },
+      {
+        "first": "docker",
+        "docker": 527.861,
+        "bpack": 112.148,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 95.644,
+        "run_cached": false,
+        "docker": 530.356
+      }
+    ]
+  },
+  "nginx": {
+    "binary": "sha256:ede6c433ff7d31e83d85b595ab1771f330e8579da4464d0d218f9b134070b518",
+    "kernel": "7.1.3-arch1-2",
+    "builder": "default",
+    "docker": "29.6.1",
+    "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+    "reference": "nginx:stable-alpine",
+    "digest": "sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90",
+    "dockerfile": "FROM nginx:stable-alpine@sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90\nRUN --network=none nginx -t\nCOPY payload /usr/share/nginx/html/index.html\n",
+    "warmup": [
+      {
+        "first": "bpack",
+        "bpack": 2712.0,
+        "run_cached": false,
+        "docker": 578.535
+      }
+    ],
+    "unchanged": [
+      {
+        "first": "bpack",
+        "bpack": 7.665,
+        "run_cached": true,
+        "docker": 226.134
+      },
+      {
+        "first": "docker",
+        "docker": 195.406,
+        "bpack": 7.086,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.183,
+        "run_cached": true,
+        "docker": 195.984
+      },
+      {
+        "first": "docker",
+        "docker": 197.731,
+        "bpack": 7.563,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.611,
+        "run_cached": true,
+        "docker": 198.208
+      },
+      {
+        "first": "docker",
+        "docker": 198.717,
+        "bpack": 7.651,
+        "run_cached": true
+      }
+    ],
+    "edit": [
+      {
+        "first": "bpack",
+        "bpack": 18.912,
+        "run_cached": true,
+        "docker": 368.163
+      },
+      {
+        "first": "docker",
+        "docker": 405.415,
+        "bpack": 23.047,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 20.243,
+        "run_cached": true,
+        "docker": 346.947
+      },
+      {
+        "first": "docker",
+        "docker": 410.379,
+        "bpack": 25.244,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 20.545,
+        "run_cached": true,
+        "docker": 434.674
+      },
+      {
+        "first": "docker",
+        "docker": 382.486,
+        "bpack": 23.242,
+        "run_cached": true
+      }
+    ],
+    "no_cache": [
+      {
+        "first": "bpack",
+        "bpack": 81.92,
+        "run_cached": false,
+        "docker": 511.444
+      },
+      {
+        "first": "docker",
+        "docker": 548.337,
+        "bpack": 80.567,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 57.043,
+        "run_cached": false,
+        "docker": 508.559
+      },
+      {
+        "first": "docker",
+        "docker": 510.4,
+        "bpack": 74.676,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 79.566,
+        "run_cached": false,
+        "docker": 492.103
+      },
+      {
+        "first": "docker",
+        "docker": 555.937,
+        "bpack": 79.801,
+        "run_cached": false
+      }
+    ]
+  },
+  "node": {
+    "binary": "sha256:ede6c433ff7d31e83d85b595ab1771f330e8579da4464d0d218f9b134070b518",
+    "kernel": "7.1.3-arch1-2",
+    "builder": "default",
+    "docker": "29.6.1",
+    "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+    "reference": "node:22-alpine",
+    "digest": "sha256:b68355f52e69a1401b0dfa53f8655f4fe906cf92729e6a5a4b25966de109c975",
+    "dockerfile": "FROM node:22-alpine@sha256:b68355f52e69a1401b0dfa53f8655f4fe906cf92729e6a5a4b25966de109c975\nWORKDIR /app\nCOPY payload main.js\nRUN node --check main.js\nCMD [\"node\",\"main.js\"]\n",
+    "warmup": [
+      {
+        "first": "docker",
+        "docker": 834.873,
+        "bpack": 2729.918,
+        "run_cached": false
+      }
+    ],
+    "unchanged": [
+      {
+        "first": "docker",
+        "docker": 203.351,
+        "bpack": 7.514,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 8.456,
+        "run_cached": true,
+        "docker": 193.838
+      },
+      {
+        "first": "docker",
+        "docker": 214.37,
+        "bpack": 7.289,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.367,
+        "run_cached": true,
+        "docker": 196.388
+      },
+      {
+        "first": "docker",
+        "docker": 221.305,
+        "bpack": 7.562,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.732,
+        "run_cached": true,
+        "docker": 197.158
+      }
+    ],
+    "edit": [
+      {
+        "first": "docker",
+        "docker": 605.858,
+        "bpack": 115.706,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 102.554,
+        "run_cached": false,
+        "docker": 585.303
+      },
+      {
+        "first": "docker",
+        "docker": 639.292,
+        "bpack": 117.217,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 106.289,
+        "run_cached": false,
+        "docker": 632.021
+      },
+      {
+        "first": "docker",
+        "docker": 629.086,
+        "bpack": 113.256,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 92.303,
+        "run_cached": false,
+        "docker": 585.684
+      }
+    ],
+    "no_cache": [
+      {
+        "first": "docker",
+        "docker": 623.228,
+        "bpack": 124.794,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 90.113,
+        "run_cached": false,
+        "docker": 587.622
+      },
+      {
+        "first": "docker",
+        "docker": 636.818,
+        "bpack": 104.218,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 100.407,
+        "run_cached": false,
+        "docker": 615.476
+      },
+      {
+        "first": "docker",
+        "docker": 628.317,
+        "bpack": 114.364,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 89.144,
+        "run_cached": false,
+        "docker": 614.238
+      }
+    ]
+  },
+  "postgres": {
+    "binary": "sha256:ede6c433ff7d31e83d85b595ab1771f330e8579da4464d0d218f9b134070b518",
+    "kernel": "7.1.3-arch1-2",
+    "builder": "default",
+    "docker": "29.6.1",
+    "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+    "reference": "postgres:17-alpine",
+    "digest": "sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006",
+    "dockerfile": "FROM postgres:17-alpine@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006\nRUN postgres --version\nCOPY payload /docker-entrypoint-initdb.d/bench.sql\n",
+    "warmup": [
+      {
+        "first": "bpack",
+        "bpack": 4371.361,
+        "run_cached": false,
+        "docker": 832.842
+      }
+    ],
+    "unchanged": [
+      {
+        "first": "bpack",
+        "bpack": 7.674,
+        "run_cached": true,
+        "docker": 198.664
+      },
+      {
+        "first": "docker",
+        "docker": 193.166,
+        "bpack": 7.725,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.874,
+        "run_cached": true,
+        "docker": 198.09
+      },
+      {
+        "first": "docker",
+        "docker": 197.763,
+        "bpack": 7.921,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 8.42,
+        "run_cached": true,
+        "docker": 201.907
+      },
+      {
+        "first": "docker",
+        "docker": 195.781,
+        "bpack": 8.429,
+        "run_cached": true
+      }
+    ],
+    "edit": [
+      {
+        "first": "bpack",
+        "bpack": 19.969,
+        "run_cached": true,
+        "docker": 394.12
+      },
+      {
+        "first": "docker",
+        "docker": 350.77,
+        "bpack": 27.11,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 20.236,
+        "run_cached": true,
+        "docker": 389.614
+      },
+      {
+        "first": "docker",
+        "docker": 408.741,
+        "bpack": 41.921,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 20.591,
+        "run_cached": true,
+        "docker": 427.282
+      },
+      {
+        "first": "docker",
+        "docker": 359.316,
+        "bpack": 23.756,
+        "run_cached": true
+      }
+    ],
+    "no_cache": [
+      {
+        "first": "bpack",
+        "bpack": 121.522,
+        "run_cached": false,
+        "docker": 623.324
+      },
+      {
+        "first": "docker",
+        "docker": 591.642,
+        "bpack": 100.548,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 88.972,
+        "run_cached": false,
+        "docker": 604.041
+      },
+      {
+        "first": "docker",
+        "docker": 615.718,
+        "bpack": 102.937,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 86.821,
+        "run_cached": false,
+        "docker": 580.619
+      },
+      {
+        "first": "docker",
+        "docker": 624.278,
+        "bpack": 103.249,
+        "run_cached": false
+      }
+    ]
+  },
+  "python": {
+    "binary": "sha256:ede6c433ff7d31e83d85b595ab1771f330e8579da4464d0d218f9b134070b518",
+    "kernel": "7.1.3-arch1-2",
+    "builder": "default",
+    "docker": "29.6.1",
+    "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+    "reference": "python:3.13-slim",
+    "digest": "sha256:e123d49d13f666b842ae2b925bf30703910481c67c89edc0a6b42e09d2b2168d",
+    "dockerfile": "FROM python:3.13-slim@sha256:e123d49d13f666b842ae2b925bf30703910481c67c89edc0a6b42e09d2b2168d\nWORKDIR /app\nCOPY payload main.py\nRUN python -m py_compile main.py\nCMD [\"python\",\"main.py\"]\n",
+    "warmup": [
+      {
+        "first": "docker",
+        "docker": 955.684,
+        "bpack": 2713.479,
+        "run_cached": false
+      }
+    ],
+    "unchanged": [
+      {
+        "first": "docker",
+        "docker": 197.727,
+        "bpack": 8.436,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 8.454,
+        "run_cached": true,
+        "docker": 229.308
+      },
+      {
+        "first": "docker",
+        "docker": 201.091,
+        "bpack": 9.908,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 9.318,
+        "run_cached": true,
+        "docker": 198.241
+      },
+      {
+        "first": "docker",
+        "docker": 243.139,
+        "bpack": 8.591,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 8.593,
+        "run_cached": true,
+        "docker": 198.018
+      }
+    ],
+    "edit": [
+      {
+        "first": "docker",
+        "docker": 716.973,
+        "bpack": 226.185,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 204.042,
+        "run_cached": false,
+        "docker": 674.063
+      },
+      {
+        "first": "docker",
+        "docker": 721.234,
+        "bpack": 225.842,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 216.323,
+        "run_cached": false,
+        "docker": 685.323
+      },
+      {
+        "first": "docker",
+        "docker": 686.873,
+        "bpack": 222.431,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 218.407,
+        "run_cached": false,
+        "docker": 713.5
+      }
+    ],
+    "no_cache": [
+      {
+        "first": "docker",
+        "docker": 712.17,
+        "bpack": 225.104,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 211.279,
+        "run_cached": false,
+        "docker": 649.833
+      },
+      {
+        "first": "docker",
+        "docker": 685.103,
+        "bpack": 223.151,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 215.879,
+        "run_cached": false,
+        "docker": 645.711
+      },
+      {
+        "first": "docker",
+        "docker": 873.218,
+        "bpack": 250.141,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 206.059,
+        "run_cached": false,
+        "docker": 694.809
+      }
+    ]
+  },
+  "redis": {
+    "binary": "sha256:ede6c433ff7d31e83d85b595ab1771f330e8579da4464d0d218f9b134070b518",
+    "kernel": "7.1.3-arch1-2",
+    "builder": "default",
+    "docker": "29.6.1",
+    "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+    "reference": "redis:7-alpine",
+    "digest": "sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446",
+    "dockerfile": "FROM redis:7-alpine@sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446\nRUN redis-server --version\nCOPY payload /usr/local/etc/redis/bench.conf\nCMD [\"redis-server\",\"/usr/local/etc/redis/bench.conf\"]\n",
+    "warmup": [
+      {
+        "first": "bpack",
+        "bpack": 2117.428,
+        "run_cached": false,
+        "docker": 398.698
+      }
+    ],
+    "unchanged": [
+      {
+        "first": "bpack",
+        "bpack": 7.929,
+        "run_cached": true,
+        "docker": 237.566
+      },
+      {
+        "first": "docker",
+        "docker": 195.839,
+        "bpack": 7.995,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.062,
+        "run_cached": true,
+        "docker": 203.411
+      },
+      {
+        "first": "docker",
+        "docker": 201.081,
+        "bpack": 7.307,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 6.306,
+        "run_cached": true,
+        "docker": 196.638
+      },
+      {
+        "first": "docker",
+        "docker": 198.579,
+        "bpack": 7.65,
+        "run_cached": true
+      }
+    ],
+    "edit": [
+      {
+        "first": "bpack",
+        "bpack": 17.73,
+        "run_cached": true,
+        "docker": 387.232
+      },
+      {
+        "first": "docker",
+        "docker": 396.559,
+        "bpack": 23.182,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 18.166,
+        "run_cached": true,
+        "docker": 349.195
+      },
+      {
+        "first": "docker",
+        "docker": 402.993,
+        "bpack": 18.931,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 17.936,
+        "run_cached": true,
+        "docker": 380.136
+      },
+      {
+        "first": "docker",
+        "docker": 387.003,
+        "bpack": 26.814,
+        "run_cached": true
+      }
+    ],
+    "no_cache": [
+      {
+        "first": "bpack",
+        "bpack": 74.587,
+        "run_cached": false,
+        "docker": 629.342
+      },
+      {
+        "first": "docker",
+        "docker": 640.487,
+        "bpack": 76.607,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 46.128,
+        "run_cached": false,
+        "docker": 549.677
+      },
+      {
+        "first": "docker",
+        "docker": 613.834,
+        "bpack": 76.043,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 45.721,
+        "run_cached": false,
+        "docker": 570.009
+      },
+      {
+        "first": "docker",
+        "docker": 627.157,
+        "bpack": 67.127,
+        "run_cached": false
+      }
+    ]
+  },
+  "ubuntu": {
+    "binary": "sha256:ede6c433ff7d31e83d85b595ab1771f330e8579da4464d0d218f9b134070b518",
+    "kernel": "7.1.3-arch1-2",
+    "builder": "default",
+    "docker": "29.6.1",
+    "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+    "reference": "ubuntu:24.04",
+    "digest": "sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a",
+    "dockerfile": "FROM ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a\nCOPY payload /test.sh\nRUN sh -n /test.sh\nCMD [\"sh\",\"/test.sh\"]\n",
+    "warmup": [
+      {
+        "first": "docker",
+        "docker": 706.63,
+        "bpack": 1554.964,
+        "run_cached": false
+      }
+    ],
+    "unchanged": [
+      {
+        "first": "docker",
+        "docker": 204.205,
+        "bpack": 7.787,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.256,
+        "run_cached": true,
+        "docker": 195.816
+      },
+      {
+        "first": "docker",
+        "docker": 213.304,
+        "bpack": 7.51,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 7.726,
+        "run_cached": true,
+        "docker": 198.4
+      },
+      {
+        "first": "docker",
+        "docker": 193.719,
+        "bpack": 7.313,
+        "run_cached": true
+      },
+      {
+        "first": "bpack",
+        "bpack": 6.707,
+        "run_cached": true,
+        "docker": 196.947
+      }
+    ],
+    "edit": [
+      {
+        "first": "docker",
+        "docker": 615.163,
+        "bpack": 101.093,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 74.905,
+        "run_cached": false,
+        "docker": 543.713
+      },
+      {
+        "first": "docker",
+        "docker": 603.672,
+        "bpack": 121.944,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 73.66,
+        "run_cached": false,
+        "docker": 622.526
+      },
+      {
+        "first": "docker",
+        "docker": 678.958,
+        "bpack": 113.463,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 70.07,
+        "run_cached": false,
+        "docker": 578.159
+      }
+    ],
+    "no_cache": [
+      {
+        "first": "docker",
+        "docker": 653.666,
+        "bpack": 98.494,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 69.287,
+        "run_cached": false,
+        "docker": 565.053
+      },
+      {
+        "first": "docker",
+        "docker": 612.733,
+        "bpack": 98.718,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 82.152,
+        "run_cached": false,
+        "docker": 592.83
+      },
+      {
+        "first": "docker",
+        "docker": 623.704,
+        "bpack": 100.875,
+        "run_cached": false
+      },
+      {
+        "first": "bpack",
+        "bpack": 86.915,
+        "run_cached": false,
+        "docker": 549.244
+      }
+    ]
+  }
+}

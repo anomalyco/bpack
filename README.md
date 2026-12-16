@@ -1,6 +1,6 @@
 # bpack
 
-Build Linux OCI images from Dockerfiles without Docker, BuildKit, a daemon,
+Build Linux OCI images in [Blood](https://github.com/anomalyco/blood) from Dockerfiles without Docker, BuildKit, a daemon,
 or a separate container runtime. `bpack` is a statically linked Linux binary.
 It executes `RUN` with Linux namespaces, using programs **inside the stage**.
 
@@ -46,7 +46,10 @@ Use a trusted store outside your context. To stream a tar on stdout, pass
   `VOLUME`, `EXPOSE` and `STOPSIGNAL`.
 - `-f`, one `-t`, `--target`, `--build-arg KEY=VALUE`, `--platform`,
   `--no-cache`, `--network=none`, `--pull` and OCI output.
-- Cached base blobs and RUN results. `--pull` resolves registry references
+- Cached base blobs and RUN results. Where supported, the builder mounts
+  unpacked bases as read-only lower layers in a private OverlayFS namespace.
+  Other hosts extract into disposable stage directories. A warm layout
+  reuses verified blobs while inode, device, size and ctime still match. `--pull` resolves registry references
   again. `--no-cache` re-executes RUN; it does not force downloading base
   layers. Cached RUN results depend on parent layers, command, environment,
   working directory, network mode and the ID mapping, not the current state
@@ -73,7 +76,8 @@ not supported. The final `USER` is honored in the output configuration.
 This is not complete Dockerfile syntax. Stages are built in declaration
 order through the selected target. No private registry login, push, `ADD`,
 secret/cache mounts, heredocs, `ONBUILD`, emulation or multi-platform
-indexes as output. Network pulls need a trusted CA bundle and DNS.
+indexes as output. Network pulls use TLS 1.3, IPv4 DNS, and `/etc/ssl/certs/ca-certificates.crt`.
+Blobs are currently limited to 1 GiB compressed and 2 GiB decompressed.
 `--native` explicitly restricts the build to the original Blood-only
 scratch packaging path; omit it for general Dockerfiles.
 
@@ -98,18 +102,21 @@ sets an individual owner. Run `bpack --help` for the other packaging flags.
 
 ## Source build
 
-Linux x86-64, Blood 0.0.3 with its standard library, Go 1.26 with cgo, Clang
-and static system libraries. Blood handles the CLI, Dockerfile instruction
-parsing, scratch fast path and direct assembly. The linked `engine/` Go code
-implements staged Dockerfile evaluation, registry transport, OCI layers and
-Linux execution, with a small C binding for the loopback interface. There
-are no external Go modules or third-party Blood packages. Only the resulting
-`target/bpack` executable is needed on the build machine.
+Linux x86-64, Blood 0.0.3, Clang, static system libraries, Git and GNU tar.
+All bpack implementation code is Blood. `build.sh` imports only `.blood`
+sources from a pinned Blood checkout (including HTTP, TLS and the tar
+reader), compiles the Blood compiler's LLVM IR shards, then links them
+statically. The pinned sources currently require access to
+`anomalyco/blood-private`. No other language runtime or external builder
+is bundled. Linux interfaces such as namespaces, file metadata and DNS are
+called through Blood's FFI. The shell script and Python checks are development
+tools only.
 
 ```sh
+export BLOOD_ROOT=/path/to/blood-private
 ./build.sh
 target/bpack --help
-(cd engine && go test ./... && go vet ./...)
+blood test apps/assembly/engine_tests.blood
 python3 apps/assembly/verify.py target/bpack
 sh apps/assembly/isolated.sh
 ```
@@ -127,9 +134,35 @@ unshare --map-auto --map-root-user -m python3 apps/assembly/verify_images.py --n
 
 The second test uses `unshare` only to set up the test environment with
 multiple mapped IDs. It checks the injected payloads in the output archives.
-The pinned recipes are in `benchmarks/oci-linux-amd64.json`. Historical
-timings in that directory predate the current in-process engine.
+The pinned recipes are in `benchmarks/oci-linux-amd64.json`. Only the
+`blood-linux-amd64.json` timings below apply to the current implementation.
 
 `apps/assembly/examples.sh` separately stages digest-pinned Alpine, Nginx
 and Redis package payloads for direct assembly. Its optional `SMOKE=1`
 and `COMPARE=1` modes use Docker externally as a consumer or reference.
+
+## Performance
+
+[Measurements](benchmarks/blood-linux-amd64.json) from the all-Blood
+implementation, Docker 29.6.1 / Buildx 0.35.0, Linux amd64, Ryzen 9 9900X.
+`python3 benchmarks/standalone.py` runs the ten pinned Dockerfiles above
+against the default Docker builder. It requires Docker **only as the
+competitor**. bpack runs with an empty `PATH` and `/run` masked, and its
+timings include the outer `unshare` setup. Both programs produce local OCI
+layouts in independent stores. The script compares runtime configurations,
+checks descriptors against their SHA-256 digests and sizes, and verifies the
+injected payload after each pair. Runtime import and validation aren't timed.
+
+| Rebuild (six pairs per image) | Geometric mean speedup | Range of median speedups |
+| --- | ---: | ---: |
+| Identical inputs | 26.3× | 23.2–30.2× |
+| One changed payload | 11.7× | 3.2–20.9× |
+| One changed payload, `--no-cache` | 7.1× | 3.1–13.7× |
+
+Both sides got the same inputs and alternated running first. An edit reran
+`RUN` on five images and reused it on the other five where `RUN` precedes
+`COPY`. `--no-cache` reran every command, keeping downloaded layers and
+unpacked base images. **These are rebuild numbers.** Docker won all ten
+warmups: it had cached bases while bpack started with a new store for each
+image. No equivalent cold-pull comparison was made. Times are for these
+small application changes, not arbitrary compilations or image pushes.

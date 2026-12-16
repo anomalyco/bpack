@@ -1,0 +1,8 @@
+namespace assembly
+
+fn request(url: str, headers: str, limit: u64) -> http.FetchReply needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Time, http.HostLookup, tls.Aes } fails { Invalid, std.sys.IoError } {
+    let pem = std.sys.Fs.read("/etc/ssl/certs/ca-certificates.crt")?
+    let roots = tls.TrustStore.from_pem(pem.view_of()) ?? fail Invalid { why: "invalid CA bundle" }
+    let req = http.FetchRequest { url: url.clone(), headers: headers.clone(), timeout_ms: 300000, max_bytes: limit }
+    try { http.fetch(req, roots)? } catch { e => fail Invalid { why: "HTTPS: $e" } }
+}

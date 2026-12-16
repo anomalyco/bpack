@@ -2,6 +2,7 @@
 /// Every member is block aligned, with an optional local PAX header.
 namespace assembly
 
+@derive(Copy)
 enum Kind { Regular, Directory, Symlink, Hardlink }
 struct Xattr { name: str, value: Vec<u8> }
 struct Entry {

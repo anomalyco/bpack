@@ -1,0 +1,187 @@
+namespace assembly
+
+struct Blob {
+    id: str
+    size: u64
+    media: str
+    diff: str = ""
+}
+
+struct Stage {
+    base_count: u64 = 0
+    dir: str = ""
+    name: str = ""
+    index: u64 = 0
+    layers: Vec<Blob> = []
+    config: Map<str, str> = Map.new()
+    args: Map<str, str> = Map.new()
+    cmd_set: bool = false
+    history: Vec<str> = []
+}
+
+struct Workspace {
+    overlay: bool
+    cache: str
+    store: str
+    temp: str
+    uids: u64
+    gids: u64
+}
+
+const TAR_TYPE: str = "application/vnd.oci.image.layer.v1.tar"
+const MANIFEST_TYPE: str = "application/vnd.oci.image.manifest.v1+json"
+const CONFIG_TYPE: str = "application/vnd.oci.image.config.v1+json"
+
+fn sha(value: str) -> str { digest(value) }
+
+fn checked_id(id: str) -> str fails { Invalid } {
+    let hex = std.text.strip_prefix(id, "sha256:") ?? fail Invalid { why: "expected SHA-256 digest" }
+    if hex.len() != 64 { fail Invalid { why: "wrong digest length" } }
+    for i in 0..64 {
+        let c = hex.byte(i)
+        if !std.text.is_ascii_digit(c) && !(c >= 'a' && c <= 'f') { fail Invalid { why: "invalid digest" } }
+    }
+    hex
+}
+
+fn json(data: [u8]) -> std.json.Value fails { Invalid } {
+    std.json.decode_bytes<std.json.Value>(data) ?? fail Invalid { why: "invalid JSON" }
+}
+
+fn field(obj: std.json.Value, key: str) -> std.json.Value fails { Invalid } {
+    obj.get(key) ?? fail Invalid { why: "missing $key" }
+}
+
+fn string_field(obj: std.json.Value, key: str) -> str fails { Invalid } {
+    let val = field(obj, key)?
+    if val is .Str(text) { return text.clone() }
+    fail Invalid { why: "$key must be a string" }
+}
+
+fn object_fields(obj: std.json.Value) -> Map<str, str> fails { Invalid } {
+    let out: Map<str, str> = Map.new()
+    if obj is .Object { keys, values } {
+        for i in 0..keys.len() { out.insert(keys.get(i).clone(), std.json.encode(values.get(i))) }
+    } else if !(obj is .Null) { fail Invalid { why: "expected JSON object" } }
+    out
+}
+
+fn as_object(items: Map<str, str>) -> str {
+    let names = items.keys()
+    names.sort()
+    let parts: Vec<str> = []
+    for key in names {
+        if items.get_view(key) is .Some(value) { parts.push("${std.json.encode(key)}:$value") }
+    }
+    "{${std.text.join(parts, ",")}}"
+}
+
+fn strings_of(raw: str) -> Vec<str> fails { Invalid } {
+    if raw == "null" { return [] }
+    std.json.decode<Vec<str>>(raw) ?? fail Invalid { why: "expected JSON string array" }
+}
+
+fn blob_info(obj: std.json.Value) -> Blob fails { Invalid } {
+    let id = checked_id(string_field(obj, "digest")?)?
+    let n = field(obj, "size")?
+    let size = std.json.decode<u64>(std.json.encode(n)) ?? fail Invalid { why: "bad blob size" }
+    let media = string_field(obj, "mediaType")?
+    Blob { id, size, media }
+}
+
+fn blob_json(d: Blob) -> str {
+    "{\"mediaType\":${std.json.encode(d.media)},\"digest\":\"sha256:${d.id}\",\"size\":${d.size}}"
+}
+
+fn blob_path(base: str, id: str) -> str { "$base/blobs/sha256/$id" }
+
+fn verified(path: str, d: Blob) -> Vec<u8> needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let data = std.sys.Fs.read(path)?
+    if data.len() != d.size || digest(data.view_of()) != d.id { fail Invalid { why: "invalid content: $path" } }
+    data
+}
+
+fn save_layer(ws: Workspace, data: Vec<u8>) -> Blob needs { std.sys.Fs } fails { std.sys.IoError } {
+    let id = digest(data.view_of())
+    put(blob_path(ws.cache, id), data)?
+    Blob { id: id.clone(), size: data.len(), media: TAR_TYPE, diff: id }
+}
+
+fn ancestry(s: Stage) -> str {
+    let ids: Vec<str> = ["sha256:${d.diff}" for d in s.layers]
+    std.json.encode(ids)
+}
+
+fn manifest_for(job: Build, s: Stage) -> Image {
+    let history = if s.history.len() == 0 { "" } else { ",\"history\":[${std.text.join(s.history, ",")}]" }
+    let config = "{\"architecture\":\"${job.arch}\",\"os\":\"linux\",\"config\":${as_object(s.config)},\"rootfs\":{\"type\":\"layers\",\"diff_ids\":${ancestry(s)}}$history}"
+    let cid = sha(config)
+    let layers: Vec<str> = [blob_json(d) for d in s.layers]
+    let cfg = descriptor("config.v1+json", cid, config.len())
+    let manifest = "{\"schemaVersion\":2,\"mediaType\":\"$MANIFEST_TYPE\",\"config\":$cfg,\"layers\":[${std.text.join(layers, ",")}]}"
+    let mid = sha(manifest)
+    Image { id: "", config, cid, manifest, mid }
+}
+
+fn send_bytes(output: Option<view std.os.Fd>, bytes: [u8]) needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if output is .Some(fd) { std.sys.Fs.write_all(fd, bytes)? }
+    else { std.sys.Stdio.write_out(bytes)? }
+}
+
+fn export_layers(ws: Workspace, tag: str, image: Image, s: Stage, index: str, output: Option<view std.os.Fd>)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError }
+{
+    let out: Vec<u8> = []
+    text(mut out, "oci-layout", LAYOUT)?
+    text(mut out, "index.json", index)?
+    text(mut out, "blobs/sha256/${image.mid}", image.manifest)?
+    text(mut out, "blobs/sha256/${image.cid}", image.config)?
+    let paths: Vec<str> = ["blobs/sha256/${d.id}" for d in s.layers]
+    let docker = "[{\"Config\":\"blobs/sha256/${image.cid}\",\"RepoTags\":[${std.json.encode(tag)}],\"Layers\":${std.json.encode(paths)}}]"
+    text(mut out, "manifest.json", docker)?
+    let seen: Set<str> = Set.new()
+    for d in s.layers {
+        if !seen.insert(d.id.clone()) { continue }
+        let data = verified(blob_path(ws.cache, d.id), d)?
+        header(mut out, Entry { path: "blobs/sha256/${d.id}", size: d.size }, [])?
+        send_bytes(output, out.view_of())?
+        send_bytes(output, data.view_of())?
+        out.clear()
+        let zeros: [u8; 512] = [0; 512]
+        out.push_bytes(zeros[0..(512 - d.size % 512) % 512])
+    }
+    finish_tar(mut out)
+    send_bytes(output, out.view_of())?
+}
+
+fn publish(job: Build, ws: Workspace, s: Stage) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { Invalid, std.sys.IoError } {
+    let image = manifest_for(job, s)
+    let tag = if job.tag == "" { "docker.io/library/untagged:${image.cid}" } else { job.tag.clone() }
+    let index = image_index(tag, image.mid, image.manifest.len())
+    if job.destination == "" {
+        let dir = "${ws.store}/$tag"
+        std.sys.Fs.make_dir_all("$dir/blobs/sha256")?
+        for d in s.layers {
+            let src = blob_path(ws.cache, d.id)
+            let dst = blob_path(dir, d.id)
+            install_blob(ws, src, dst, d)?
+        }
+        put(blob_path(dir, image.cid), std.text.to_bytes(image.config))?
+        put(blob_path(dir, image.mid), std.text.to_bytes(image.manifest))?
+        put("$dir/oci-layout", std.text.to_bytes(LAYOUT))?
+        put("$dir/index.json", std.text.to_bytes(index))?
+        std.sys.Stdio.eprintln("OCI layout: $dir")
+        return
+    }
+    if job.destination == "-" { export_layers(ws, tag, image, s, index, .None)?; return }
+    let parent = std.path.parent(job.destination) ?? "."
+    let tmp = temp_root(if parent == "" { "." } else { parent.clone() })?
+    defer { let _ = try std.sys.Fs.remove_tree(tmp) }
+    let path = "$tmp/image.tar"
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    try { export_layers(ws, tag, image, s, index, .Some(fd))? } catch {
+        e => { let _ = try std.sys.Fs.close(move fd); fail e },
+    }
+    std.sys.Fs.close(move fd)?
+    std.sys.Fs.rename(path, job.destination)?
+}

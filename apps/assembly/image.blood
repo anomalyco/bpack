@@ -39,9 +39,9 @@ fn describe(opts: Options, layer: Vec<u8>) -> Image {
 
 const LAYOUT: str = "{\"imageLayoutVersion\":\"1.0.0\"}"
 
-fn image_index(opts: Options, mid: str, size: u64) -> str {
-    let tag = std.json.encode(opts.tag)
-    let parts = opts.tag.split(":")
+fn image_index(name: str, mid: str, size: u64) -> str {
+    let tag = std.json.encode(name)
+    let parts = name.split(":")
     let short = std.json.encode(parts[parts.len() - 1])
     "{\"schemaVersion\":2,\"manifests\":[{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:$mid\",\"size\":$size,\"annotations\":{\"org.opencontainers.image.ref.name\":$short,\"io.containerd.image.name\":$tag}}]}"
 }
@@ -80,7 +80,7 @@ fn store_image(opts: Options, layer: Vec<u8>, image: Image, dir: str)
     put("$base/${image.cid}", std.text.to_bytes(image.config))?
     put("$base/${image.mid}", std.text.to_bytes(image.manifest))?
     put("$dir/oci-layout", std.text.to_bytes(LAYOUT))?
-    put("$dir/index.json", std.text.to_bytes(image_index(opts, image.mid, image.manifest.len())))?
+    put("$dir/index.json", std.text.to_bytes(image_index(opts.tag, image.mid, image.manifest.len())))?
 }
 
 /// Emit both OCI and Docker indices over the same payload, without copying it again.
@@ -89,7 +89,7 @@ fn assemble(opts: Options, layer: Vec<u8>, move image: Image, path: str)
 {
     let Image { id, config, cid, manifest, mid } = move image
     let tag = std.json.encode(opts.tag)
-    let index = image_index(opts, mid, manifest.len())
+    let index = image_index(opts.tag, mid, manifest.len())
     let docker = "[{\"Config\":\"blobs/sha256/$cid\",\"RepoTags\":[$tag],\"Layers\":[\"blobs/sha256/$id\"]}]"
     let out: Vec<u8> = []
     text(mut out, "oci-layout", LAYOUT)?

@@ -1,0 +1,132 @@
+namespace assembly
+
+fn config_string(stage: Stage, key: str, fallback: str) -> str {
+    let raw = stage.config.get(key) ?? return fallback.clone()
+    std.json.decode<str>(raw) ?? fallback.clone()
+}
+
+fn workdir(s: Stage) -> str {
+    let dir = config_string(s, "WorkingDir", "/")
+    if dir == "" { "/" } else { dir }
+}
+
+fn variable_map(env: Vec<str>) -> Map<str,str> {
+    let vars: Map<str,str> = Map.new()
+    for item in env {
+        let pair = item.split_once("=") ?? continue
+        let std.text.Pair { before, after } = move pair
+        vars.insert(move before, move after)
+    }
+    vars
+}
+
+fn stage_env(s: Stage) -> Vec<str> fails { Invalid } {
+    let env = strings_of(s.config.get("Env") ?? "[]")?
+    let present = variable_map(env)
+    let names = s.args.keys()
+    names.sort()
+    for name in names {
+        if !present.contains(name) && s.args.get_view(name) is .Some(v) { env.push("$name=$v") }
+    }
+    env
+}
+
+fn command(s: Stage, body: str) -> Vec<str> fails { Invalid } {
+    if body.starts_with("[") { return strings_of(body)? }
+    let argv = strings_of(s.config.get("Shell") ?? "[]")?
+    if argv.len() == 0 { argv = ["/bin/sh", "-c"] }
+    argv.push(body.clone())
+    argv
+}
+
+/// Lex Dockerfile words in-process. No host shell is involved in expansion.
+fn words_of(body: str, vars: Map<str,str>) -> Vec<str> fails { Invalid } {
+    let out: Vec<str> = []
+    let part = ""
+    let quote: u8 = 0
+    let active = false
+    let i: u64 = 0
+    while i < body.len() {
+        let c = body.byte(i)
+        if quote == 0 && (c == ' ' || c == '\t') {
+            if active { out.push(part.clone()); part = ""; active = false }
+            i += 1
+            continue
+        }
+        active = true
+        if c == 39 || c == '"' {
+            if quote == 0 { quote = c; i += 1; continue }
+            if quote == c { quote = 0; i += 1; continue }
+        }
+        if quote != 39 && c == 36 {
+            i += 1
+            let brace = i < body.len() && body.byte(i) == '{'
+            if brace { i += 1 }
+            let start = i
+            while i < body.len() && (std.text.is_ascii_alnum(body.byte(i)) || body.byte(i) == '_') { i += 1 }
+            if brace && (i >= body.len() || body.byte(i) != '}') { fail Invalid { why: "unsupported variable expansion" } }
+            if start == i { part.push("$$") }
+            else { part.push(vars.get(body[start..i]) ?? "") }
+            if brace { i += 1 }
+            continue
+        }
+        if quote != 39 && c == '\\' {
+            i += 1
+            if i == body.len() { fail Invalid { why: "trailing escape" } }
+        }
+        let start = i
+        i += 1
+        while i < body.len() && (body.byte(i) & 192) == 128 { i += 1 }
+        part.push(body[start..i])
+    }
+    if quote != 0 { fail Invalid { why: "unclosed quote" } }
+    if active { out.push(move part) }
+    out
+}
+
+fn settings(mut s: Stage, op: str, body: str) fails { Invalid } {
+    if op == "cmd" || op == "entrypoint" || op == "shell" {
+        if op == "shell" && !body.starts_with("[") { fail Invalid { why: "SHELL requires an array" } }
+        let data = std.json.encode(command(s, body)?)
+        if op == "entrypoint" {
+            s.config.insert("Entrypoint", move data)
+            if !s.cmd_set { let _ = s.config.remove("Cmd") }
+        } else if op == "cmd" {
+            s.config.insert("Cmd", move data)
+            s.cmd_set = true
+        } else { s.config.insert("Shell", move data) }
+        return
+    }
+    let values = words_of(body, variable_map(stage_env(s)?))?
+    if values.len() == 0 { fail Invalid { why: "missing $op argument" } }
+    if op == "user" || op == "stopsignal" {
+        if values.len() != 1 { fail Invalid { why: "expected one $op argument" } }
+        s.config.insert(if op == "user" { "User" } else { "StopSignal" }, std.json.encode(values[0]))
+        return
+    }
+    if op == "volume" && body.starts_with("[") { values = strings_of(body)? }
+    if (op == "env" || op == "label") && !values[0].contains("=") {
+        let name = values[0].clone()
+        let rest = values.slice(1, values.len())
+        values = ["$name=${std.text.join(rest, " ")}"]
+    }
+    if op == "env" {
+        let env = strings_of(s.config.get("Env") ?? "[]")?
+        for item in values { environment(mut env, item)? }
+        s.config.insert("Env", std.json.encode(env))
+        return
+    }
+    let key = if op == "expose" { "ExposedPorts" } else if op == "label" { "Labels" } else { "Volumes" }
+    let raw = s.config.get(key) ?? "{}"
+    let obj = object_fields(json(raw)?)?
+    for value in values {
+        if op == "label" {
+            let pair = value.split_once("=") ?? fail Invalid { why: "expected NAME=value" }
+            obj.insert(pair.before.clone(), std.json.encode(pair.after))
+        } else {
+            let name = if op == "expose" && !value.contains("/") { "$value/tcp" } else { value.clone() }
+            obj.insert(move name, "{}")
+        }
+    }
+    s.config.insert(key, as_object(obj))
+}

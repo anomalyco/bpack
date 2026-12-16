@@ -1,0 +1,71 @@
+namespace assembly
+
+test "ignore globstar matches root and nested files and later exceptions win" {
+    let rules: Vec<Rule> = [
+        Rule { parts: ["**", "*.key"], include: false },
+        Rule { parts: ["state"], include: false },
+        Rule { parts: ["state", "include"], include: true },
+    ]
+    assert excluded(rules, "a/b.key")?
+    assert excluded(rules, "root.key")?
+    assert !excluded(rules, "root.key.txt")?
+    assert excluded(rules, "state/db/1")?
+    assert !excluded(rules, "state/include/a")?
+}
+
+test "Dockerfile words respect quote and escape boundaries" {
+    let result = words_of("NAME=\"$$X main\" LITERAL='$$X' path\\ with\\ spaces", ["X": "test"])?
+    assert result.len() == 3 && result[0] == "NAME=test main"
+    assert result[1] == "LITERAL=$$X" && result[2] == "path with spaces"
+}
+
+test "replayed layers apply whiteouts and cannot restore corrupt blobs" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc, LinuxAttrs, LinuxBuild } {
+        let temp = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(temp) }
+        let ws = Workspace { temp: temp.clone(), store: temp.clone(), cache: temp.clone(), uids: 1, gids: 1, overlay: false }
+        std.sys.Fs.make_dir_all("$temp/blobs/sha256")?
+        let stage = Stage {}
+        let base: Vec<u8> = []
+        text(mut base, "a", "before")?
+        add_layer(ws, mut stage, move base)?
+        materialize(ws, mut stage)?
+        let old: Map<str,Stamp> = Map.new()
+        scan(mut old, stage.dir, "", 0)?
+        std.sys.Fs.remove("${stage.dir}/a")?
+        std.sys.Fs.write("${stage.dir}/b", std.text.to_bytes("after"))?
+        let diff = delta(ws, stage.dir, old)?
+        add_layer(ws, mut stage, move diff)?
+        let replay = stage_copy(stage)
+        materialize(ws, mut replay)?
+        assert !std.sys.Fs.exists("${replay.dir}/a")?
+        assert std.sys.Fs.read_text("${replay.dir}/b")? == "after"
+        let d = stage.layers[1]
+        std.sys.Fs.write(blob_path(temp, d.id), Vec.filled(d.size, 0u8))?
+        let corrupt = stage_copy(stage)
+        let failed = try { materialize(ws, mut corrupt)?; false } catch {
+            Invalid { why } => why.starts_with("invalid content:"),
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+        }
+        assert failed
+    }
+}
+
+test "an image link cannot redirect a later member into the host" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc, LinuxAttrs, LinuxBuild } {
+        let temp = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(temp) }
+        let root = temp_root(temp)?
+        let ws = Workspace { temp: temp.clone(), store: temp.clone(), cache: temp.clone(), uids: 1, gids: 1, overlay: false }
+        let data: Vec<u8> = []
+        header(mut data, Entry { path: "link", kind: .Symlink, link: temp.clone() }, [])?
+        text(mut data, "link/x", "never")?
+        finish_tar(mut data)
+        let failed = try { unpack_bytes(ws, root, data.view_of())?; false } catch {
+            Invalid { why } => why.starts_with("not a directory:"),
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+        }
+        assert failed
+        assert !std.sys.Fs.exists("$temp/x")?
+    }
+}

@@ -1,1 +1,1 @@
-Workspace { members: ["apps/*"] }
+Workspace { members: ["pkg/*", "apps/*"] }
