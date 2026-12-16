@@ -1,6 +1,5 @@
-"""Compare local build + load from pinned linux/amd64 Docker Official Images."""
+"""Compare OCI layout builds from pinned linux/amd64 Docker Official Images."""
 import argparse
-import io
 import json
 import os
 from pathlib import Path
@@ -8,13 +7,14 @@ import secrets
 import statistics
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import uuid
 
 if not __debug__:
     sys.exit("enable assertions to check the images")
+
+from bench_oci import commands as build_commands, inspect_layout, read_payload
 
 BASES = {
     "nginx:stable-alpine": "sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90",
@@ -38,7 +38,9 @@ WEB = {
 def recipe(name):
     if name in WEB:
         path, check = WEB[name]
-        return f"RUN {check}\nCOPY payload {path}\n"
+        # nginx -t opens port 80. Give the check a private network namespace
+        # rather than binding privileged ports on a rootless worker's host.
+        return f"RUN --network=none {check}\nCOPY payload {path}\n"
     if name == "redis":
         return ('RUN redis-server --version\nCOPY payload /usr/local/etc/redis/bench.conf\n'
                 'CMD ["redis-server","/usr/local/etc/redis/bench.conf"]\n')
@@ -106,23 +108,17 @@ def smoke(name, image, marker):
         docker("rm", "-fv", cid)
 
 
-def check_payload(image, name, marker):
+def check_payload(folder, name, marker):
     paths = {"node": "/app/main.js", "python": "/app/main.py",
              "postgres": "/docker-entrypoint-initdb.d/bench.sql",
              "redis": "/usr/local/etc/redis/bench.conf"}
     path = WEB[name][0] if name in WEB else paths.get(name, "/test.sh")
-    cid = docker("create", "--network=none", "--pull=never", image)
-    try:
-        data = run("docker", "cp", f"{cid}:{path}", "-").stdout
-        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-            assert archive.extractfile(archive.next()).read() == payload(name, marker).encode()
-    finally:
-        docker("rm", "-v", cid)
+    assert read_payload(folder, path) == payload(name, marker).encode()
 
 
-def inspect(image):
-    item, = json.loads(docker("image", "inspect", image))
-    return item["Os"], item["Architecture"], item["RootFS"]["Layers"], item["Config"]
+def inspect(folder, tag, load):
+    item = inspect_layout(folder, tag, load)
+    return item["os"], item["architecture"], item["rootfs"]["diff_ids"], item["config"]
 
 
 def benchmark(ref, ctx, index):
@@ -130,23 +126,20 @@ def benchmark(ref, ctx, index):
     ctx.mkdir()
     spec = f"FROM {ref}@{BASES[ref]}\n" + recipe(name)
     (ctx / "Dockerfile").write_text(spec)
-    commands = {
-        "docker": ["docker", "buildx", "build", "--builder", worker, "--load", "--provenance=false"],
-        "bpack": [str(binary), "build"],
-    }
-    tags = {k: f"{prefix}:{name}-{k}" for k in commands}
+    tags = {k: f"{prefix}:{name}-{k}" for k in ("docker", "bpack")}
+    commands, layouts = build_commands(worker, binary, tags, ctx.parent / (name + "-out"))
     record = {"reference": ref, "digest": BASES[ref], "dockerfile": spec}
     try:
         previous = {}
         phases = [("warmup", 1)]
         if not args.fresh_only:
-            phases += [("unchanged", 6), ("edited", 4)]
+            phases.append(("unchanged", 6))
         phases.append(("fresh", 6))
         markers = {}
         for phase, rounds in phases:
             samples = []
             for i in range(rounds):
-                if phase in ("warmup", "edited"):
+                if phase == "warmup":
                     marker = secrets.token_hex(8 + i) + phase
                     (ctx / "payload").write_text(payload(name, marker))
                     markers = dict.fromkeys(commands, marker)
@@ -164,22 +157,22 @@ def benchmark(ref, ctx, index):
                     sample[k] = round((time.perf_counter_ns() - t) / 1e6, 2)
                     if k == "bpack":
                         assert b"BuildKit:" in result.stderr
-                        sample["reused"] = b"Already loaded:" in result.stderr
-                images = {k: inspect(t) for k, t in tags.items()}
+                load = args.smoke and i == rounds - 1 and phase != "warmup"
+                images = {k: inspect(layouts[k], t, load) for k, t in tags.items()}
                 first, second = images.values()
                 assert first[:2] == second[:2] == ("linux", "amd64")
                 assert first[3] == second[3], (ref, phase, i, "runtime config mismatch")
                 if phase == "fresh":
-                    assert first[2] != second[2] and not sample["reused"]
+                    assert first[2] != second[2]
                     for k, tag in tags.items():
-                        check_payload(tag, name, markers[k])
+                        check_payload(layouts[k], name, markers[k])
                 else:
                     assert first[2] == second[2], (ref, phase, i, "filesystem mismatch")
                 for k, image in images.items():
                     if k in previous:
                         assert (image[2] == previous[k]) == (phase == "unchanged")
                     previous[k] = image[2]
-                if i == rounds - 1 and phase != "warmup":
+                if load:
                     for k, tag in tags.items():
                         smoke(name, tag, markers[k])
                 samples.append(sample)
@@ -188,13 +181,15 @@ def benchmark(ref, ctx, index):
             print(ref, phase, med, round(med["docker"] / med["bpack"], 2), flush=True)
         return record
     finally:
-        subprocess.run(["docker", "image", "rm", *tags.values()], capture_output=True)
+        if args.smoke:
+            subprocess.run(["docker", "image", "rm", *tags.values()], capture_output=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("names", nargs="*", help="optional image names without tags")
     parser.add_argument("--fresh-only", action="store_true", help="only run warmup and independent edits")
+    parser.add_argument("--smoke", action="store_true", help="load and run outputs after timing")
     args = parser.parse_args()
     target = Path("target").resolve()
     binary = target / "bpack"
@@ -212,7 +207,7 @@ if __name__ == "__main__":
                 continue
             try:
                 results[name] = benchmark(ref, Path(tmp) / name, index)
-                (target / f"images-{name}{'-fresh' if args.fresh_only else ''}.json").write_text(json.dumps(results[name], indent=2) + "\n")
+                (target / f"oci-images-{name}{'-fresh' if args.fresh_only else ''}.json").write_text(json.dumps(results[name], indent=2) + "\n")
             except Exception as e:
                 print(ref, "FAILED", repr(e), flush=True)
                 failed.append(ref)

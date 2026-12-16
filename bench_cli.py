@@ -1,5 +1,4 @@
-"""End-to-end local build + load comparison. See README for builder setup."""
-import io
+"""End-to-end local OCI layout comparison. See README for builder setup."""
 import json
 import os
 from pathlib import Path
@@ -7,13 +6,14 @@ import random
 import statistics
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import uuid
 
 if not __debug__:
     sys.exit("enable assertions to validate the outputs")
+
+from bench_oci import commands as build_commands, inspect_layout, read_payload
 
 target = Path("target").resolve()
 binary = target / "bpack"
@@ -30,40 +30,25 @@ def run(*args, stdin=None):
     return result
 
 
-def read_image(tag, path):
-    cid = run("docker", "create", tag, "/hello").stdout.strip().decode()
-    try:
-        data = run("docker", "cp", f"{cid}:{path}", "-").stdout
-        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-            return tar.extractfile(tar.next()).read()
-    finally:
-        run("docker", "rm", cid)
-
-
-def verify(tag, case, edit):
-    info, = json.loads(run("docker", "image", "inspect", tag).stdout)
-    config = info["Config"]
+def verify(folder, tag, case, edit):
+    image = inspect_layout(folder, tag)
+    assert (image["os"], image["architecture"]) == ("linux", "amd64")
+    config = image["config"]
     if case == "multi":
-        assert read_image(tag, "/hello") == b"works\n"
+        assert read_payload(folder, "/hello") == b"works\n"
     elif edit:
-        assert read_image(tag, "/app/0/0") == edit
+        assert read_payload(folder, "/app/0/0") == edit
     else:
-        expected = {"small": "built", "run": "runtime-test", "uncached": "runtime-test"}
-        args = [] if case in expected else ["ok"]
-        out = run("docker", "run", "--rm", "--pull=never", "--network=none", tag, *args)
-        assert out.stdout.decode().strip() == expected.get(case, "ok")
+        assert read_payload(folder, config["Entrypoint"][0]) == hello
     return {key: config.get(key) or None for key in ("Entrypoint", "Cmd", "User", "Env", "WorkingDir")}
 
 
 def bench(case, context, *extra):
     native = case in ("small", "large", "many", "edit")
-    docker = ["docker", "build", "--builder", "default"] if native else [
-        "docker", "buildx", "build", "--builder", worker, "--load", "--provenance=false"
-    ]
-    commands = {"docker": docker, "bpack": [str(binary), "build"]}
-    tags = {key: f"{prefix}:{key}-{case}" for key in commands}
+    tags = {key: f"{prefix}:{key}-{case}" for key in ("docker", "bpack")}
     samples = []
-    try:
+    with tempfile.TemporaryDirectory(dir=target) as tmp:
+        commands, layouts = build_commands(worker, binary, tags, Path(tmp), native)
         for i in range(7):
             edit = None
             if case == "edit":
@@ -77,15 +62,13 @@ def bench(case, context, *extra):
                 sample[key] = round((time.perf_counter_ns() - start) / 1e6, 2)
                 if key == "bpack":
                     assert (b"Blood:" in result.stderr) == native, result.stderr[:160]
-            first, second = [verify(tag, case, edit) for tag in tags.values()]
+            first, second = [verify(layouts[k], tag, case, edit) for k, tag in tags.items()]
             assert first == second, (first, second)
             samples.append(sample)
         medians = {k: statistics.median(s[k] for s in samples[1:]) for k in tags}
         report[case] = {"warmup": samples[0], "samples_ms": samples[1:], "medians_ms": medians}
         print(case, medians, flush=True)
-        (target / "cli-perf.json").write_text(json.dumps(report, indent=2) + "\n")
-    finally:
-        subprocess.run(["docker", "image", "rm", *tags.values()], capture_output=True)
+        (target / "cli-oci.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 with tempfile.TemporaryDirectory(dir=target) as tmp:

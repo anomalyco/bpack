@@ -3,7 +3,7 @@
 Build Linux container images with [Blood](https://github.com/anomalyco/blood).
 For a precompiled application in a `FROM scratch` image, bpack can read a
 Dockerfile and write an OCI archive without a daemon, root, or Docker socket.
-It can also load directly into Docker or hand more complex builds to BuildKit.
+It writes OCI layouts locally and delegates more complex builds to standalone BuildKit.
 
 Experimental. The native backend implements a subset of Dockerfile syntax.
 
@@ -33,9 +33,8 @@ ENTRYPOINT ["/app/server"]
 ```
 
 ```sh
-# Like docker build -t demo:local ./context, including the local load.
+# Build into the local OCI store.
 target/bpack build -t demo:local ./context
-docker run --rm demo:local
 
 # CI: refuse delegation, require no Docker socket, write an OCI archive.
 target/bpack build --native -t demo:local -o type=oci,dest=demo.tar ./context
@@ -43,19 +42,20 @@ target/bpack build --native -t demo:local -o type=oci,dest=demo.tar ./context
 
 `build` accepts one local context, one `-t/--tag` (defaults to `:latest`
 if the tag suffix is omitted), `-f/--file`, `--platform linux/amd64` or
-`linux/arm64`, and one of `--load` (default), `--push`, or `-o/--output
-type=oci,dest=FILE`. Use `dest=-` for stdout. Keep output outside the context;
-an existing output inside it is rejected so it can't become an input. The
-default load checks the requested tag in the active Docker engine. If its
-image ID matches the freshly built manifest or config digest, the image is
-already loaded. Otherwise bpack runs `docker load`. A missing tag or failed
-inspection is a miss. Native builds hash the actual layer and config before
-this check; BuildKit builds use the exporter's metadata after the solve.
-For a load from a local BuildKit socket or docker-container worker, bpack
-requests Docker tar output with uncompressed layers to avoid a compression
-round trip. Remote transports keep BuildKit's default compression.
-`--no-cache` still runs BuildKit and loads its output. Explicit OCI exports
-and registry pushes never use the local tag shortcut.
+`linux/arm64`, and either `--push` or `-o type=oci,dest=FILE` for an explicit
+output. Use `dest=-` for an archive on stdout.
+
+The default is an OCI image layout at
+`$BPACK_STORE/<registry>/<repository>:<tag>`. `BPACK_STORE` defaults to
+`$XDG_DATA_HOME/bpack/images` or `~/.local/share/bpack/images`. The printed
+directory contains `oci-layout`, `index.json`, and content-addressed blobs.
+Use a trusted store outside the build context. Rebuilds update the index;
+unreferenced blobs are not garbage collected automatically. Use a disposable
+`BPACK_STORE` in CI or export a single archive instead.
+
+Neither backend calls Docker or uses the Docker socket. The former `--load`
+option has been removed. To import an image into a runtime, use that runtime's
+OCI import tools separately. `--native` guarantees no external builder.
 
 The CLI reports the chosen backend on stderr:
 
@@ -72,16 +72,36 @@ The CLI reports the chosen backend on stderr:
   This backend needs a builder, which can be remote. `--push` publishes
   directly from BuildKit. Unsupported CLI options are errors.
 
-The scratch assembly measurements below do not apply to BuildKit builds,
-registry transfers or `docker load`.
+### Standalone worker
+
+For Dockerfiles with `RUN`, base images or other advanced instructions,
+install the standalone [BuildKit](https://github.com/moby/buildkit) binaries
+and [RootlessKit](https://github.com/rootless-containers/rootlesskit) on a
+Linux host that supports unprivileged user namespaces and subuid/subgid
+mappings. For example, with `XDG_RUNTIME_DIR` set, run in one terminal:
+
+```sh
+rootlesskit buildkitd --addr "unix://$XDG_RUNTIME_DIR/buildkit.sock" \
+  --oci-worker=true --containerd-worker=false
+```
+
+In another:
+
+```sh
+export BUILDKIT_HOST="unix://$XDG_RUNTIME_DIR/buildkit.sock"
+target/bpack build -t demo:local ./context
+python3 apps/assembly/verify_worker.py target/bpack
+```
+
+A remote standalone worker also works when a CI runner can't create user
+namespaces. Docker-backed BuildKit transports are rejected. Without `buildctl`
+and a reachable worker, use the native subset or direct assembly below.
 
 ## Assemble files without a Dockerfile
 
 ```sh
 target/bpack -t demo:local --copy ./server:/app/server --copy ./public:/app/public \
   --workdir /app --entrypoint /app/server --env PORT=8080 -- --verbose > demo.tar
-docker load -i demo.tar
-docker run --rm demo:local
 ```
 
 Use a self-contained Linux executable. This direct mode produces a **scratch** image: include
@@ -163,87 +183,62 @@ The test fixtures don't use xattrs: local BuildKit drops `user.*`, so the
 standalone verification tests preservation separately. The comparison only
 supports these additive scratch recipes, not arbitrary overlay changesets.
 
-## End-to-end build benchmarks
+## CLI benchmarks: local OCI layouts
 
-`bench_cli.py` times CLI launch through a locally loaded Docker image, including
-the `docker load` step for bpack. It requires Docker with Buildx, `buildctl`,
-Python 3.9+, and a C compiler capable of linking a static Linux executable.
-
-Use an existing Buildx `docker-container` builder and point both clients at
-the same worker. For example, given a single-node builder named `bench`:
+`bench_cli.py` and `bench_images.py` compare the time to produce a usable
+OCI layout. Both clients get independent output stores. Docker Buildx is a
+benchmark opponent, not a dependency of bpack. Set `BUILDKIT_HOST` as above
+and register that same standalone worker as a remote Buildx builder:
 
 ```sh
-export BUILDX_BUILDER=bench
-export BUILDKIT_HOST=docker-container://buildx_buildkit_bench0
+docker buildx create --name bpack-reference --driver remote "$BUILDKIT_HOST"
+export BUILDX_BUILDER=bpack-reference
 python3 bench_cli.py
+python3 bench_images.py --smoke
+docker buildx rm bpack-reference
 ```
 
-Native cases compare `bpack build` with `docker build --builder default`.
-For `RUN` and multistage cases, bpack invokes `buildctl`; the baseline uses
-`docker buildx build --load --provenance=false` on the specified worker.
-The script alternates order, discards a warmup pair and records six pairs
-per case in `target/cli-perf.json`. Outside the timer it inspects runtime
-configuration and runs the images or checks the resulting file. It creates
-temporary image tags and removes them afterward. It leaves build caches warm.
-The large-file case is 128 MiB plus an executable. The edit case changes one
-file's size and contents in a tree of 20,000 small files plus the executable.
+Use Linux amd64, Python 3.9+ and a C compiler with static libc for the CLI
+fixtures. `bench_images.py` builds on ten pinned official base images. Use
+`--fresh-only` for independent edits or list names such as `nginx postgres`.
+The optional `--smoke` imports both results into Docker after timing to test
+the services. Verification is outside the timed region. JSON output is written to `target/cli-oci.json` and
+`target/oci-images-*.json`.
 
-### Example run
+Each case discards a warmup pair and alternates first builder over six pairs.
+The timer includes CLI startup, context transfer, solve and OCI export. The
+ten-image suite checks the OCI descriptors and config on each pair, checks
+matching layer diff IDs for identical inputs, and inspects the copied payload
+in both outputs for edits. Edit pairs use distinct random data of the same
+length, so the second builder cannot reuse the first one's changed layer.
+Both clients use the same standalone BuildKit worker for the ten-image suite.
+The native scratch cases in `bench_cli.py` use Blood vs Buildx instead.
+The previous `cli-linux-amd64.json` and `images-linux-amd64.json` measured
+the retired Docker load workflow and aren't comparable with these timings.
 
-[Raw samples](benchmarks/cli-linux-amd64.json) include the initial build,
-the digest reuse change, and the local Docker exporter (`local_docker_export`).
-Linux x86-64, Ryzen 9 9900X, Blood 0.0.3, Docker 29.6.1, Buildx 0.35.0 and
-BuildKit 0.33.1 for delegated builds. Medians in milliseconds for the last run:
+### Standalone-worker results
 
-| Case | Docker | bpack |
+[Raw data](benchmarks/oci-linux-amd64.json), Linux amd64, Blood 0.0.3,
+Buildx 0.35.0 vs bpack, BuildKit 0.33.1 on one rootless OCI worker.
+Both clients and the worker ran with trace export disabled to remove
+machine-specific telemetry latency. Times are medians in milliseconds,
+including local OCI export and excluding optional Docker imports.
+
+| Official base | Unchanged: Buildx / bpack | Independent edit: Buildx / bpack |
 | --- | ---: | ---: |
-| Single executable | 762 | 19 |
-| 128 MiB, unchanged | 638 | 163 |
-| 20,000 files, unchanged | 1,006 | 332 |
-| One of 20,000 files changed | 4,458 | 1,714 |
-| Cached RUN | 736 | 509 |
-| RUN with --no-cache | 1,295 | 1,044 |
-| Multistage | 822 | 692 |
+| Nginx stable Alpine | 186 / 125 | 355 / 289 |
+| Redis 7 Alpine | 187 / 123 | 352 / 288 |
+| PostgreSQL 17 Alpine | 199 / 136 | 326 / 267 |
+| Node 22 Alpine | 187 / 131 | 465 / 419 |
+| Python 3.13 slim | 201 / 132 | 558 / 490 |
+| Ubuntu 24.04 | 185 / 122 | 474 / 409 |
+| Alpine 3.22 | 186 / 126 | 480 / 410 |
+| BusyBox 1.37 | 191 / 120 | 476 / 403 |
+| Apache HTTP Server 2.4 Alpine | 189 / 132 | 339 / 279 |
+| Caddy 2 Alpine | 184 / 122 | 344 / 290 |
 
-These are end-to-end repeated builds with the image already tagged after
-warmup. The largest wins include avoiding redundant imports. Both clients
-use the same BuildKit worker for the last three rows. The uncached result is
-particularly noisy: the previous run was 1,007 ms for Docker and 1,031 ms
-for bpack, so the latest win doesn't establish a consistent uncached advantage.
-
-### Ten official base images
-
-Run `python3 bench_images.py` with the same `BUILDX_BUILDER` and `BUILDKIT_HOST`
-setup. The [raw samples and Dockerfiles](benchmarks/images-linux-amd64.json)
-use pinned Linux amd64 manifests from Docker Hub. These are small application
-builds **on top of** the official images. Both clients use the same BuildKit
-worker, including Docker load time, with no timed registry pushes or startup
-checks. The script tests HTTP responses, Redis configuration, PostgreSQL
-initialization SQL, or the program's output using the loaded images.
-
-| Base | Unchanged: Docker / bpack (ms) | Independent edit: Docker / bpack (ms) |
-| --- | ---: | ---: |
-| Nginx stable Alpine | 2100 / 1296 | 1044 / 1096 |
-| Redis 7 Alpine | 1902 / 1058 | 952 / 943 |
-| PostgreSQL 17 Alpine | 2570 / 1650 | 1474 / 1657 |
-| Node 22 Alpine | 2210 / 1385 | 1328 / 1407 |
-| Python 3.13 slim | 2052 / 1328 | 1323 / 1358 |
-| Ubuntu 24.04 | 1258 / 1053 | 1115 / 1137 |
-| Alpine 3.22 | 692 / 604 | 995 / 958 |
-| BusyBox 1.37 | 744 / 603 | 988 / 943 |
-| Apache HTTP Server 2.4 Alpine | 830 / 631 | 980 / 1001 |
-| Caddy 2 Alpine | 849 / 643 | 1056 / 1047 |
-
-Medians of six alternating pairs per column, after warmup. Compare within
-columns: the two phases were run separately under different host load. The
-unchanged case checks matching runtime config and layer diff IDs. In the
-initial shared-edit experiment (`edited`), the second builder won all 40
-pairs: it could reuse the first builder's work. That diagnostic is excluded
-from the table. The `fresh` phase (`--fresh-only` to run separately) gives
-each builder its own random payload of the same length per pair and verifies
-the bytes in both loaded images. `fresh_warmup` records its separate warmup.
-
-On this host, bpack reused the existing Docker tag in all 60 unchanged
-builds, with 29% less time across the ten images (geometric mean of median
-time ratios). With real edits, neither client had a clear overall advantage:
-bpack took 2% longer and eight of ten medians were within 5%.
+All ten use the same underlying BuildKit execution backend on both sides.
+On this host, bpack took 33% less time unchanged and 15% less with edits
+(geometric mean of median time ratios). It won 119 of 120 timed pairs.
+Each base image was already cached. First builds into an empty output store
+split five wins each; these measurements don't predict cold pulls.

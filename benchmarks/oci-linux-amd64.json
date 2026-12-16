@@ -1,0 +1,888 @@
+{
+  "cli": {
+    "small": {
+      "warmup": {
+        "bpack": 35.45,
+        "docker": 546.49
+      },
+      "samples_ms": [
+        {
+          "docker": 196.79,
+          "bpack": 3.72
+        },
+        {
+          "bpack": 4.61,
+          "docker": 266.92
+        },
+        {
+          "docker": 242.42,
+          "bpack": 2.39
+        },
+        {
+          "bpack": 2.04,
+          "docker": 341.67
+        },
+        {
+          "docker": 310.69,
+          "bpack": 3.64
+        },
+        {
+          "bpack": 3.22,
+          "docker": 413.3
+        }
+      ],
+      "medians_ms": {
+        "docker": 288.805,
+        "bpack": 3.43
+      }
+    },
+    "run": {
+      "warmup": {
+        "bpack": 635.41,
+        "docker": 327.13
+      },
+      "samples_ms": [
+        {
+          "docker": 173.79,
+          "bpack": 153.24
+        },
+        {
+          "bpack": 164.55,
+          "docker": 177.93
+        },
+        {
+          "docker": 162.55,
+          "bpack": 122.62
+        },
+        {
+          "bpack": 100.76,
+          "docker": 197.51
+        },
+        {
+          "docker": 179.44,
+          "bpack": 122.22
+        },
+        {
+          "bpack": 120.27,
+          "docker": 183.01
+        }
+      ],
+      "medians_ms": {
+        "docker": 178.685,
+        "bpack": 122.42
+      }
+    },
+    "uncached": {
+      "warmup": {
+        "bpack": 511.62,
+        "docker": 439.9
+      },
+      "samples_ms": [
+        {
+          "docker": 493.28,
+          "bpack": 392.62
+        },
+        {
+          "bpack": 446.8,
+          "docker": 487.45
+        },
+        {
+          "docker": 429.3,
+          "bpack": 391.29
+        },
+        {
+          "bpack": 368.89,
+          "docker": 427.89
+        },
+        {
+          "docker": 486.96,
+          "bpack": 363.98
+        },
+        {
+          "bpack": 373.37,
+          "docker": 440.57
+        }
+      ],
+      "medians_ms": {
+        "docker": 463.765,
+        "bpack": 382.33000000000004
+      }
+    },
+    "multi": {
+      "warmup": {
+        "bpack": 487.84,
+        "docker": 364.33
+      },
+      "samples_ms": [
+        {
+          "docker": 311.32,
+          "bpack": 247.25
+        },
+        {
+          "bpack": 233.18,
+          "docker": 290.73
+        },
+        {
+          "docker": 327.78,
+          "bpack": 231.64
+        },
+        {
+          "bpack": 243.48,
+          "docker": 333.05
+        },
+        {
+          "docker": 305.74,
+          "bpack": 240.83
+        },
+        {
+          "bpack": 266.82,
+          "docker": 353.59
+        }
+      ],
+      "medians_ms": {
+        "docker": 319.54999999999995,
+        "bpack": 242.155
+      }
+    },
+    "large": {
+      "warmup": {
+        "bpack": 448.36,
+        "docker": 1745.33
+      },
+      "samples_ms": [
+        {
+          "docker": 159.14,
+          "bpack": 148.33
+        },
+        {
+          "bpack": 150.08,
+          "docker": 165.91
+        },
+        {
+          "docker": 155.15,
+          "bpack": 142.84
+        },
+        {
+          "bpack": 146.36,
+          "docker": 161.14
+        },
+        {
+          "docker": 159.55,
+          "bpack": 148.07
+        },
+        {
+          "bpack": 143.25,
+          "docker": 158.32
+        }
+      ],
+      "medians_ms": {
+        "docker": 159.345,
+        "bpack": 147.215
+      }
+    },
+    "many": {
+      "warmup": {
+        "bpack": 403.18,
+        "docker": 3359.23
+      },
+      "samples_ms": [
+        {
+          "docker": 502.24,
+          "bpack": 300.27
+        },
+        {
+          "bpack": 296.37,
+          "docker": 509.46
+        },
+        {
+          "docker": 512.31,
+          "bpack": 306.41
+        },
+        {
+          "bpack": 293.42,
+          "docker": 462.62
+        },
+        {
+          "docker": 525.78,
+          "bpack": 300.01
+        },
+        {
+          "bpack": 310.17,
+          "docker": 1222.83
+        }
+      ],
+      "medians_ms": {
+        "docker": 510.885,
+        "bpack": 300.14
+      }
+    },
+    "edit": {
+      "warmup": {
+        "bpack": 328.1,
+        "docker": 2628.88
+      },
+      "samples_ms": [
+        {
+          "docker": 2509.4,
+          "bpack": 356.52
+        },
+        {
+          "bpack": 416.46,
+          "docker": 3129.94
+        },
+        {
+          "docker": 2539.62,
+          "bpack": 347.53
+        },
+        {
+          "bpack": 359.18,
+          "docker": 2474.99
+        },
+        {
+          "docker": 2578.5,
+          "bpack": 353.06
+        },
+        {
+          "bpack": 397.06,
+          "docker": 2585.49
+        }
+      ],
+      "medians_ms": {
+        "docker": 2559.06,
+        "bpack": 357.85
+      }
+    }
+  },
+  "images": {
+    "alpine": {
+      "reference": "alpine:3.22",
+      "digest": "sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63",
+      "dockerfile": "FROM alpine:3.22@sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63\nCOPY payload /test.sh\nRUN sh -n /test.sh\nCMD [\"sh\",\"/test.sh\"]\n",
+      "warmup": [
+        {
+          "bpack": 413.4,
+          "docker": 231.58
+        }
+      ],
+      "unchanged": [
+        {
+          "bpack": 131.92,
+          "docker": 178.24
+        },
+        {
+          "docker": 202.62,
+          "bpack": 115.8
+        },
+        {
+          "bpack": 116.59,
+          "docker": 199.76
+        },
+        {
+          "docker": 177.25,
+          "bpack": 119.48
+        },
+        {
+          "bpack": 155.83,
+          "docker": 175.68
+        },
+        {
+          "docker": 192.97,
+          "bpack": 142.87
+        }
+      ],
+      "fresh": [
+        {
+          "bpack": 409.82,
+          "docker": 495.75
+        },
+        {
+          "docker": 503.22,
+          "bpack": 451.0
+        },
+        {
+          "bpack": 440.17,
+          "docker": 459.3
+        },
+        {
+          "docker": 431.32,
+          "bpack": 403.66
+        },
+        {
+          "bpack": 403.17,
+          "docker": 465.14
+        },
+        {
+          "docker": 498.77,
+          "bpack": 410.91
+        }
+      ]
+    },
+    "busybox": {
+      "reference": "busybox:1.37",
+      "digest": "sha256:aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a",
+      "dockerfile": "FROM busybox:1.37@sha256:aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a\nCOPY payload /test.sh\nRUN sh -n /test.sh\nCMD [\"sh\",\"/test.sh\"]\n",
+      "warmup": [
+        {
+          "docker": 492.1,
+          "bpack": 156.51
+        }
+      ],
+      "unchanged": [
+        {
+          "docker": 212.54,
+          "bpack": 121.75
+        },
+        {
+          "bpack": 117.52,
+          "docker": 202.57
+        },
+        {
+          "docker": 187.17,
+          "bpack": 119.08
+        },
+        {
+          "bpack": 115.73,
+          "docker": 185.29
+        },
+        {
+          "docker": 170.72,
+          "bpack": 135.88
+        },
+        {
+          "bpack": 145.26,
+          "docker": 195.56
+        }
+      ],
+      "fresh": [
+        {
+          "docker": 458.07,
+          "bpack": 454.47
+        },
+        {
+          "bpack": 458.96,
+          "docker": 530.24
+        },
+        {
+          "docker": 492.34,
+          "bpack": 391.18
+        },
+        {
+          "bpack": 380.62,
+          "docker": 475.22
+        },
+        {
+          "docker": 475.96,
+          "bpack": 414.82
+        },
+        {
+          "bpack": 391.54,
+          "docker": 439.08
+        }
+      ]
+    },
+    "caddy": {
+      "reference": "caddy:2-alpine",
+      "digest": "sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424",
+      "dockerfile": "FROM caddy:2-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424\nRUN --network=none caddy version\nCOPY payload /usr/share/caddy/index.html\n",
+      "warmup": [
+        {
+          "docker": 532.73,
+          "bpack": 332.55
+        }
+      ],
+      "unchanged": [
+        {
+          "docker": 186.85,
+          "bpack": 128.01
+        },
+        {
+          "bpack": 122.43,
+          "docker": 191.89
+        },
+        {
+          "docker": 184.15,
+          "bpack": 121.59
+        },
+        {
+          "bpack": 121.74,
+          "docker": 184.23
+        },
+        {
+          "docker": 178.35,
+          "bpack": 125.08
+        },
+        {
+          "bpack": 119.49,
+          "docker": 184.5
+        }
+      ],
+      "fresh": [
+        {
+          "docker": 361.67,
+          "bpack": 312.99
+        },
+        {
+          "bpack": 307.49,
+          "docker": 351.49
+        },
+        {
+          "docker": 374.22,
+          "bpack": 293.66
+        },
+        {
+          "bpack": 279.0,
+          "docker": 335.58
+        },
+        {
+          "docker": 333.73,
+          "bpack": 287.15
+        },
+        {
+          "bpack": 263.56,
+          "docker": 335.79
+        }
+      ]
+    },
+    "httpd": {
+      "reference": "httpd:2.4-alpine",
+      "digest": "sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6",
+      "dockerfile": "FROM httpd:2.4-alpine@sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6\nRUN --network=none httpd -t\nCOPY payload /usr/local/apache2/htdocs/index.html\n",
+      "warmup": [
+        {
+          "bpack": 1008.89,
+          "docker": 264.43
+        }
+      ],
+      "unchanged": [
+        {
+          "bpack": 165.13,
+          "docker": 190.52
+        },
+        {
+          "docker": 215.95,
+          "bpack": 129.19
+        },
+        {
+          "bpack": 133.48,
+          "docker": 198.97
+        },
+        {
+          "docker": 181.69,
+          "bpack": 138.16
+        },
+        {
+          "bpack": 126.59,
+          "docker": 187.63
+        },
+        {
+          "docker": 182.05,
+          "bpack": 131.22
+        }
+      ],
+      "fresh": [
+        {
+          "bpack": 275.43,
+          "docker": 334.79
+        },
+        {
+          "docker": 320.74,
+          "bpack": 284.62
+        },
+        {
+          "bpack": 272.67,
+          "docker": 342.31
+        },
+        {
+          "docker": 331.97,
+          "bpack": 283.11
+        },
+        {
+          "bpack": 264.91,
+          "docker": 353.46
+        },
+        {
+          "docker": 344.97,
+          "bpack": 313.83
+        }
+      ]
+    },
+    "nginx": {
+      "reference": "nginx:stable-alpine",
+      "digest": "sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90",
+      "dockerfile": "FROM nginx:stable-alpine@sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90\nRUN --network=none nginx -t\nCOPY payload /usr/share/nginx/html/index.html\n",
+      "warmup": [
+        {
+          "bpack": 566.4,
+          "docker": 307.87
+        }
+      ],
+      "unchanged": [
+        {
+          "bpack": 123.66,
+          "docker": 184.59
+        },
+        {
+          "docker": 178.42,
+          "bpack": 153.22
+        },
+        {
+          "bpack": 121.58,
+          "docker": 186.28
+        },
+        {
+          "docker": 186.31,
+          "bpack": 133.44
+        },
+        {
+          "bpack": 122.72,
+          "docker": 186.51
+        },
+        {
+          "docker": 186.03,
+          "bpack": 126.88
+        }
+      ],
+      "fresh": [
+        {
+          "bpack": 300.42,
+          "docker": 350.81
+        },
+        {
+          "docker": 396.53,
+          "bpack": 330.92
+        },
+        {
+          "bpack": 298.46,
+          "docker": 326.24
+        },
+        {
+          "docker": 325.48,
+          "bpack": 275.7
+        },
+        {
+          "bpack": 275.89,
+          "docker": 367.14
+        },
+        {
+          "docker": 358.39,
+          "bpack": 278.69
+        }
+      ]
+    },
+    "node": {
+      "reference": "node:22-alpine",
+      "digest": "sha256:b68355f52e69a1401b0dfa53f8655f4fe906cf92729e6a5a4b25966de109c975",
+      "dockerfile": "FROM node:22-alpine@sha256:b68355f52e69a1401b0dfa53f8655f4fe906cf92729e6a5a4b25966de109c975\nWORKDIR /app\nCOPY payload main.js\nRUN node --check main.js\nCMD [\"node\",\"main.js\"]\n",
+      "warmup": [
+        {
+          "docker": 739.08,
+          "bpack": 408.04
+        }
+      ],
+      "unchanged": [
+        {
+          "docker": 177.65,
+          "bpack": 127.9
+        },
+        {
+          "bpack": 123.97,
+          "docker": 183.87
+        },
+        {
+          "docker": 195.09,
+          "bpack": 147.62
+        },
+        {
+          "bpack": 131.07,
+          "docker": 185.43
+        },
+        {
+          "docker": 191.45,
+          "bpack": 147.93
+        },
+        {
+          "bpack": 131.74,
+          "docker": 188.95
+        }
+      ],
+      "fresh": [
+        {
+          "docker": 520.44,
+          "bpack": 432.77
+        },
+        {
+          "bpack": 447.82,
+          "docker": 474.08
+        },
+        {
+          "docker": 438.54,
+          "bpack": 385.12
+        },
+        {
+          "bpack": 379.0,
+          "docker": 445.56
+        },
+        {
+          "docker": 455.14,
+          "bpack": 421.04
+        },
+        {
+          "bpack": 416.17,
+          "docker": 477.51
+        }
+      ]
+    },
+    "postgres": {
+      "reference": "postgres:17-alpine",
+      "digest": "sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006",
+      "dockerfile": "FROM postgres:17-alpine@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006\nRUN postgres --version\nCOPY payload /docker-entrypoint-initdb.d/bench.sql\n",
+      "warmup": [
+        {
+          "bpack": 755.58,
+          "docker": 732.64
+        }
+      ],
+      "unchanged": [
+        {
+          "bpack": 114.04,
+          "docker": 210.79
+        },
+        {
+          "docker": 175.12,
+          "bpack": 136.07
+        },
+        {
+          "bpack": 133.04,
+          "docker": 190.69
+        },
+        {
+          "docker": 205.27,
+          "bpack": 143.02
+        },
+        {
+          "bpack": 135.62,
+          "docker": 195.88
+        },
+        {
+          "docker": 201.45,
+          "bpack": 140.99
+        }
+      ],
+      "fresh": [
+        {
+          "bpack": 293.03,
+          "docker": 320.51
+        },
+        {
+          "docker": 326.27,
+          "bpack": 266.49
+        },
+        {
+          "bpack": 265.42,
+          "docker": 325.25
+        },
+        {
+          "docker": 312.26,
+          "bpack": 268.48
+        },
+        {
+          "bpack": 265.29,
+          "docker": 356.52
+        },
+        {
+          "docker": 332.84,
+          "bpack": 580.61
+        }
+      ]
+    },
+    "python": {
+      "reference": "python:3.13-slim",
+      "digest": "sha256:e123d49d13f666b842ae2b925bf30703910481c67c89edc0a6b42e09d2b2168d",
+      "dockerfile": "FROM python:3.13-slim@sha256:e123d49d13f666b842ae2b925bf30703910481c67c89edc0a6b42e09d2b2168d\nWORKDIR /app\nCOPY payload main.py\nRUN python -m py_compile main.py\nCMD [\"python\",\"main.py\"]\n",
+      "warmup": [
+        {
+          "bpack": 627.66,
+          "docker": 356.29
+        }
+      ],
+      "unchanged": [
+        {
+          "bpack": 139.32,
+          "docker": 193.37
+        },
+        {
+          "docker": 229.73,
+          "bpack": 126.61
+        },
+        {
+          "bpack": 132.34,
+          "docker": 181.36
+        },
+        {
+          "docker": 212.94,
+          "bpack": 129.14
+        },
+        {
+          "bpack": 132.36,
+          "docker": 200.74
+        },
+        {
+          "docker": 200.96,
+          "bpack": 140.81
+        }
+      ],
+      "fresh": [
+        {
+          "bpack": 514.26,
+          "docker": 590.31
+        },
+        {
+          "docker": 614.86,
+          "bpack": 483.94
+        },
+        {
+          "bpack": 458.48,
+          "docker": 538.07
+        },
+        {
+          "docker": 555.35,
+          "bpack": 488.13
+        },
+        {
+          "bpack": 542.51,
+          "docker": 553.94
+        },
+        {
+          "docker": 561.43,
+          "bpack": 491.14
+        }
+      ]
+    },
+    "redis": {
+      "reference": "redis:7-alpine",
+      "digest": "sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446",
+      "dockerfile": "FROM redis:7-alpine@sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446\nRUN redis-server --version\nCOPY payload /usr/local/etc/redis/bench.conf\nCMD [\"redis-server\",\"/usr/local/etc/redis/bench.conf\"]\n",
+      "warmup": [
+        {
+          "docker": 432.24,
+          "bpack": 209.37
+        }
+      ],
+      "unchanged": [
+        {
+          "docker": 174.73,
+          "bpack": 115.38
+        },
+        {
+          "bpack": 130.68,
+          "docker": 173.55
+        },
+        {
+          "docker": 214.97,
+          "bpack": 124.26
+        },
+        {
+          "bpack": 135.92,
+          "docker": 189.07
+        },
+        {
+          "docker": 184.03,
+          "bpack": 120.84
+        },
+        {
+          "bpack": 119.07,
+          "docker": 197.0
+        }
+      ],
+      "fresh": [
+        {
+          "docker": 399.06,
+          "bpack": 292.84
+        },
+        {
+          "bpack": 302.59,
+          "docker": 358.08
+        },
+        {
+          "docker": 368.57,
+          "bpack": 301.53
+        },
+        {
+          "bpack": 262.36,
+          "docker": 344.5
+        },
+        {
+          "docker": 324.95,
+          "bpack": 256.21
+        },
+        {
+          "bpack": 282.31,
+          "docker": 345.31
+        }
+      ]
+    },
+    "ubuntu": {
+      "reference": "ubuntu:24.04",
+      "digest": "sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a",
+      "dockerfile": "FROM ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a\nCOPY payload /test.sh\nRUN sh -n /test.sh\nCMD [\"sh\",\"/test.sh\"]\n",
+      "warmup": [
+        {
+          "docker": 582.39,
+          "bpack": 296.02
+        }
+      ],
+      "unchanged": [
+        {
+          "docker": 177.96,
+          "bpack": 134.39
+        },
+        {
+          "bpack": 118.66,
+          "docker": 178.43
+        },
+        {
+          "docker": 220.24,
+          "bpack": 121.61
+        },
+        {
+          "bpack": 122.2,
+          "docker": 183.77
+        },
+        {
+          "docker": 186.38,
+          "bpack": 121.51
+        },
+        {
+          "bpack": 133.42,
+          "docker": 198.53
+        }
+      ],
+      "fresh": [
+        {
+          "docker": 485.23,
+          "bpack": 430.83
+        },
+        {
+          "bpack": 439.79,
+          "docker": 524.78
+        },
+        {
+          "docker": 431.41,
+          "bpack": 381.06
+        },
+        {
+          "bpack": 374.91,
+          "docker": 471.77
+        },
+        {
+          "docker": 476.4,
+          "bpack": 402.67
+        },
+        {
+          "bpack": 415.56,
+          "docker": 465.31
+        }
+      ]
+    }
+  }
+}
