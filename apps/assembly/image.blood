@@ -6,13 +6,10 @@ fn descriptor(kind: str, hash: str, size: u64) -> str {
     "{\"mediaType\":\"application/vnd.oci.image.$kind\",\"digest\":\"sha256:$hash\",\"size\":$size}"
 }
 
-fn text(mut w: tar.Writer, mut out: Vec<u8>, name: str, value: str) fails { tar.Error } {
-    let bytes = std.text.to_bytes(value)
-    w.write_entry(tar.Header.file(name, value.len()), bytes.view_of(), mut out)?
-}
-
-fn account(mut w: tar.Writer, payload: [u8]) fails { tar.Error } {
-    let _ = w.pass_data(payload)?
+fn text(mut out: Vec<u8>, name: str, value: str) fails { Invalid } {
+    header(mut out, Entry { path: name.clone(), size: value.len() }, [])?
+    out.push_bytes(value)
+    pad(mut out)
 }
 
 struct Image { id: str, config: str, cid: str, manifest: str, mid: str }
@@ -88,24 +85,22 @@ fn store_image(opts: Options, layer: Vec<u8>, image: Image, dir: str)
 
 /// Emit both OCI and Docker indices over the same payload, without copying it again.
 fn assemble(opts: Options, layer: Vec<u8>, move image: Image, path: str)
-    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, tar.Error }
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Invalid }
 {
     let Image { id, config, cid, manifest, mid } = move image
     let tag = std.json.encode(opts.tag)
     let index = image_index(opts, mid, manifest.len())
     let docker = "[{\"Config\":\"blobs/sha256/$cid\",\"RepoTags\":[$tag],\"Layers\":[\"blobs/sha256/$id\"]}]"
-    let w = tar.Writer.new()
     let out: Vec<u8> = []
-    text(mut w, mut out, "oci-layout", LAYOUT)?
-    text(mut w, mut out, "index.json", index)?
-    text(mut w, mut out, "manifest.json", docker)?
-    text(mut w, mut out, "blobs/sha256/$mid", manifest)?
-    text(mut w, mut out, "blobs/sha256/$cid", config)?
-    w.begin_entry(tar.Header.file("blobs/sha256/$id", layer.len()), mut out)?
+    text(mut out, "oci-layout", LAYOUT)?
+    text(mut out, "index.json", index)?
+    text(mut out, "manifest.json", docker)?
+    text(mut out, "blobs/sha256/$mid", manifest)?
+    text(mut out, "blobs/sha256/$cid", config)?
+    header(mut out, Entry { path: "blobs/sha256/$id", size: layer.len() }, [])?
+    // The nested layer is already a complete block-aligned tar.
     let end: Vec<u8> = []
-    account(mut w, layer.view_of())?
-    w.end_entry(mut end)?
-    w.finish(mut end)?
+    finish_tar(mut end)
     if path == "" {
         std.sys.Stdio.write_out(out.view_of())?
         std.sys.Stdio.write_out(layer.view_of())?

@@ -10,7 +10,6 @@ fn check_name(name: str) fails { Invalid } {
 struct Inode { dev: u64, ino: u64, uid: u64, gid: u64 }
 
 struct Tree {
-    writer: tar.Writer
     data: Vec<u8> = []
     dirs: Set<str> = Set.new()
     leaves: Set<str> = Set.new()
@@ -29,7 +28,7 @@ fn ownership(mut tree: Tree, opts: Options, dst: str) -> Owner {
 }
 
 /// Create destination parents and WORKDIR components once, never through image links.
-fn parents(mut tree: Tree, opts: Options, dst: str, include_leaf: bool) fails { tar.Error, Invalid } {
+fn parents(mut tree: Tree, opts: Options, dst: str, include_leaf: bool) fails { Invalid } {
     if dst == "" { return }
     let parts = dst.split("/")
     let path = ""
@@ -40,27 +39,28 @@ fn parents(mut tree: Tree, opts: Options, dst: str, include_leaf: bool) fails { 
         if tree.leaves.contains(path) { fail Invalid { why: "not a directory: /$path" } }
         if tree.dirs.insert(path.clone()) {
             let owner = ownership(mut tree, opts, path)
-            let h = tar.Header.dir(path)
+            let h = Entry { path: "$path/", kind: .Directory, mode: 493 }
             h.uid = owner.uid
             h.gid = owner.gid
-            tree.writer.write_entry(h, b"", mut tree.data)?
+            header(mut tree.data, h, [])?
         }
     }
 }
 
 fn add(mut tree: Tree, opts: Options, src: str, dst: str, depth: u64)
-    needs { std.sys.Fs, LinuxAttrs } fails { std.sys.IoError, tar.Error, Invalid }
+    needs { std.sys.Fs, LinuxAttrs } fails { std.sys.IoError, Invalid }
 {
     if depth > 256 { fail Invalid { why: "tree too deep: $src" } }
     let st = std.sys.Fs.stat(src)?
     if dst == "" && !(st.kind is .Dir) { fail Invalid { why: "only a directory can map to /" } }
     if dst != "" {
         let owner = ownership(mut tree, opts, dst)
-        let h = tar.Header.file(dst, 0)
+        let h = Entry { path: dst.clone() }
         h.uid = owner.uid
         h.gid = owner.gid
         h.mode = (st.mode & 4095).to_u32()
         if st.kind is .Dir {
+            h.path.push("/")
             h.kind = .Directory
             if depth == 0 { h.mode = 493 }
             let _ = tree.dirs.insert(dst.clone())
@@ -81,12 +81,13 @@ fn add(mut tree: Tree, opts: Options, src: str, dst: str, depth: u64)
             } else { fail Invalid { why: "unsupported file: $src" } }
         }
         let attrs = attributes(src, mut tree.names, mut tree.value)?
-        tree.writer.begin_entry_with_xattrs(h, attrs, mut tree.data)?
+        header(mut tree.data, h, attrs)?
         if h.kind is .Regular {
             let bytes = std.sys.Fs.read(src)?
-            tree.writer.write_data(bytes.view_of(), mut tree.data)?
+            if bytes.len() != h.size { fail Invalid { why: "file size changed: $src" } }
+            tree.data.push_bytes(bytes.view_of())
+            pad(mut tree.data)
         }
-        tree.writer.end_entry(mut tree.data)?
     }
     if st.kind is .Dir {
         let entries = std.sys.Fs.list(src)?
@@ -100,9 +101,8 @@ fn add(mut tree: Tree, opts: Options, src: str, dst: str, depth: u64)
     }
 }
 
-fn pack(opts: Options) -> Vec<u8> needs { std.sys.Fs, LinuxAttrs } fails { std.sys.IoError, tar.Error, Invalid } {
-    // OCI permits absolute symlink targets. Member names are validated in parse/add.
-    let tree = Tree { writer: tar.Writer.with_options(tar.Options { validate_paths: false }) }
+fn pack(opts: Options) -> Vec<u8> needs { std.sys.Fs, LinuxAttrs } fails { std.sys.IoError, Invalid } {
+    let tree = Tree {}
     for pair in opts.copies {
         parents(mut tree, opts, pair.after, false)?
         let src = std.sys.Fs.resolve(pair.before)?
@@ -110,7 +110,7 @@ fn pack(opts: Options) -> Vec<u8> needs { std.sys.Fs, LinuxAttrs } fails { std.s
     }
     parents(mut tree, opts, image_path(opts.cwd)?, true)?
     if tree.applied != opts.owners.len() { fail Invalid { why: "owner override names an absent path" } }
-    let Tree { writer, data, .. } = move tree
-    writer.finish(mut data)?
+    let Tree { data, .. } = move tree
+    finish_tar(mut data)
     data
 }

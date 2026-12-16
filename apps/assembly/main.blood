@@ -129,7 +129,6 @@ pub fn main() -> u8 {
         } catch {
             Invalid { why } => { std.sys.Stdio.eprintln(why); 2u8 },
             std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 },
-            _ => { std.sys.Stdio.eprintln("cannot encode tar member"); 1u8 },
         }
     }
 }

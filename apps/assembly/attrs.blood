@@ -7,10 +7,10 @@ pub extern service LinuxAttrs {
 }
 
 /// Do not follow symlinks. Keep a single Linux-sized name and value buffer per build.
-fn attributes(src: str, mut names: Vec<u8>, mut value: Vec<u8>) -> Vec<tar.Xattr>
+fn attributes(src: str, mut names: Vec<u8>, mut value: Vec<u8>) -> Vec<Xattr>
     needs { LinuxAttrs } fails { std.sys.IoError, Invalid }
 {
-    let result: Vec<tar.Xattr> = []
+    let result: Vec<Xattr> = []
     try {
         provide { std.mem.Arena } {
             let path = std.ffi.CStr.from_str(src)?
@@ -32,7 +32,7 @@ fn attributes(src: str, mut names: Vec<u8>, mut value: Vec<u8>) -> Vec<tar.Xattr
                 let size = LinuxAttrs.get(path, name, mut value_buf)?.to_u64()
                 let bytes: Vec<u8> = []
                 bytes.push_bytes(value_buf[0..size])
-                result.push(tar.Xattr { name: key.clone(), value: move bytes })
+                result.push(Xattr { name: key.clone(), value: move bytes })
             }
         }
     } catch {

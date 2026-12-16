@@ -4,5 +4,5 @@ Package {
     src: "."
     entry: "assembly.main"
     ffi: .Some { value: Ffi { symbols: ["llistxattr", "lgetxattr"] } }
-    deps: [Dep { name: "tar" }]
+    deps: []
 }

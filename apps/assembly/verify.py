@@ -72,8 +72,16 @@ with tempfile.TemporaryDirectory() as tmp:
     # Explicit sources follow symlinks, members preserve them. Missing parents
     # and workdirs must appear even if no file has ever been written there.
     root.chmod(0o710)
+    ids = build("--copy", f"{binary}:/server", "--owner", "/server=4000000:3000000")
+    with tarfile.open(fileobj=io.BytesIO(ids)) as image:
+        record, = json.load(image.extractfile("manifest.json"))
+        with tarfile.open(fileobj=image.extractfile(record["Layers"][0])) as layer:
+            item = layer.getmember("server")
+            assert (item.uid, item.gid) == (4000000, 3000000)
     os.link(binary, root / "twin")
     os.setxattr(binary, "user.proof", b"a\0b")
+    long_link = "dir/" * 60 + "end"
+    (root / "longlink").symlink_to(long_link)
     (root / ".hidden").write_text("hidden")
     (root / ("é" * 90)).write_text("unicode")
     (root / "a\\b").write_text("backslash")
@@ -92,6 +100,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert layer.getmember("a/app/twin").islnk()
             assert layer.getmember("a/app/twin").linkname == "a/app/run"
             assert layer.getmember("a/app/link").issym()
+            assert layer.getmember("a/app/longlink").linkname == long_link
             assert layer.getmember("a/app/run").pax_headers["SCHILY.xattr.user.proof"] == "a\0b"
             copied = layer.getmember("z/run")
             assert copied.isfile() and (copied.uid, copied.gid) == (7, 42)
@@ -208,22 +217,9 @@ with tempfile.TemporaryDirectory() as tmp:
     env["BPACK_STORE"] = str(context / "store")
     local(error=2)
     assert not (context / "store").exists()
-
-    # A standalone BuildKit worker is the only optional external builder.
-    # Check argument routing without needing a worker for this test.
-    spec.write_text("FROM alpine\nRUN true\n")
-    env.update(PATH=tmp, BPACK_STORE=str(root / "store"), TMPDIR=tmp,
-               BUILDKIT_HOST="unix:///run/user/1000/buildkit/buildkitd.sock")
-    ctl = root / "buildctl"
-    ctl.write_text("""#!/bin/sh
-printf '%s\\n' "$@" > "$TMPDIR/arguments"
-""")
-    ctl.chmod(0o755)
-    local("--no-cache")
-    arguments = (root / "arguments").read_text().splitlines()
-    assert "--no-cache" in arguments
-    assert arguments[-1] == f"type=oci,tar=false,name=docker.io/library/proof:latest,dest={root}/store/docker.io/library/proof:latest"
-    local("--push")
-    assert (root / "arguments").read_text().splitlines()[-1] == "type=image,name=docker.io/library/proof:latest,push=true"
-    env["BUILDKIT_HOST"] = "docker-container://example"
+    env["BPACK_STORE"] = str(root / "store")
+    for flag in ("--push", "--pull", "--target", "--build-arg"):
+        local(flag, error=2)
+    spec.write_text("FROM scratch\nCOPY server /server\nRUN echo unsupported\n")
     local(error=2)
+    assert not (root / "store").exists()
