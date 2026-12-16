@@ -30,12 +30,18 @@ fn remove_entry(name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     }
 }
 
-fn restore(ws: Workspace, root: str, h: tar.Header, bytes: [u8])
+fn restore(ws: Workspace, root: str, h: tar.Header, bytes: [u8], mut last_parent: str)
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { Invalid, std.sys.IoError }
 {
     let name = member_name(h.path)?
     if name == "" { return }
-    directory_chain(root, name, true)?
+    // Only this extractor writes the private tree. Siblings cannot change
+    // their own parent; revalidate on every directory transition.
+    let parent_name = std.path.parent(name) ?? ""
+    if parent_name != last_parent {
+        directory_chain(root, name, true)?
+        last_parent = move parent_name
+    }
     let dst = "$root/$name"
     let leaf = std.path.file_name(name) ?? fail Invalid { why: "invalid layer member" }
     if leaf.starts_with(".wh.") {
@@ -90,6 +96,7 @@ fn restore(ws: Workspace, root: str, h: tar.Header, bytes: [u8])
 
 fn unpack_bytes(ws: Workspace, dir: str, plain: [u8]) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { Invalid, std.sys.IoError } {
     let reader = tar.Reader.with_options(tar.Options.raw())
+    let last_parent = ""
     let offset: u64 = 0
     loop {
         let step = reader.next() ?? fail Invalid { why: "malformed layer at ${reader.offset()}" }
@@ -105,7 +112,7 @@ fn unpack_bytes(ws: Workspace, dir: str, plain: [u8]) needs { std.sys.Fs, std.sy
                 // verified backing buffer and is written without a second copy.
                 let at = reader.offset()
                 if at > plain.len() || h.size > plain.len() - at { fail Invalid { why: "short layer member" } }
-                restore(ws, dir, h, plain[at..at + h.size])?
+                restore(ws, dir, h, plain[at..at + h.size], mut last_parent)?
             },
             .Data { .. } | .EntryEnd => (),
             .End => {

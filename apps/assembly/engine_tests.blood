@@ -69,3 +69,26 @@ test "an image link cannot redirect a later member into the host" {
         assert !std.sys.Fs.exists("$temp/x")?
     }
 }
+
+test "registry plan deduplicates descriptors without reordering the image" {
+    let a = descriptor("layer.v1.tar", sha("a"), 100)
+    let b = descriptor("layer.v1.tar", sha("b"), 200)
+    let cfg = descriptor("config.v1+json", sha("config"), 50)
+    let manifest = json("{\"config\":$cfg,\"layers\":[$a,$b,$a]}")?
+    let queue = plan_downloads(manifest)?
+    assert queue.len() == 3 && queue[0].id == sha("b") && queue[1].id == sha("a")
+    let layers = field(manifest, "layers")?
+    assert blob_info(layers.at(0)?)?.id == sha("a")
+    assert blob_info(layers.at(2)?)?.id == sha("a")
+    let conflict = descriptor("layer.v1.tar", sha("a"), 101)
+    let invalid = json("{\"config\":$cfg,\"layers\":[$a,$conflict]}")?
+    assert (try plan_downloads(invalid)) is .Err
+}
+
+test "pulls bound parallel work and allow a large layer only in isolation" {
+    assert can_start(0, 0, 536870912)
+    assert !can_start(1, 536870912, 1)
+    assert can_start(5, 268435455, 1)
+    assert !can_start(5, 268435455, 2)
+    assert !can_start(6, 0, 1)
+}

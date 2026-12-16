@@ -127,7 +127,7 @@ fn launch(argv: Vec<str>, env: Vec<str>) needs { LinuxBuild } fails { std.os.Err
     }
 }
 
-fn reap(pid: i32) -> i32 needs { LinuxBuild } fails { std.os.Errno } {
+fn wait_exit(pid: i32) -> (i32, i32) needs { LinuxBuild } fails { std.os.Errno } {
     let status = std.sys.SpawnStatus { value: 0 }
     loop {
         let result = try { LinuxBuild.wait(pid, mut status, 0)? } catch {
@@ -136,10 +136,15 @@ fn reap(pid: i32) -> i32 needs { LinuxBuild } fails { std.os.Errno } {
                 fail std.os.Errno { code }
             },
         }
-        if result == pid { break }
+        let signal = status.value & 127
+        let code = if signal == 0 { (status.value >> 8) & 255 } else { 128 + signal }
+        return (result, code)
     }
-    let signal = status.value & 127
-    if signal == 0 { (status.value >> 8) & 255 } else { 128 + signal }
+}
+
+fn reap(pid: i32) -> i32 needs { LinuxBuild } fails { std.os.Errno } {
+    let (_, status) = wait_exit(pid)?
+    status
 }
 
 fn notify(fd: i32) needs { LinuxBuild } fails { std.os.Errno } {

@@ -1,0 +1,253 @@
+{
+  "binary": "sha256:f788cf4218ef8593f498d75d5263ff3acb6c40b7dadf90f994cd65d8cc294ad3",
+  "kernel": "7.1.3-arch1-2",
+  "docker": "29.6.1",
+  "buildx": "github.com/docker/buildx 0.35.0 a319e5b15052cf6557ceb666eb8ff6e32380b782",
+  "images": {
+    "caddy": {
+      "reference": "caddy:2-alpine",
+      "digest": "sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424",
+      "dockerfile": "FROM caddy:2-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424\nRUN --network=none caddy version\nCOPY payload /usr/share/caddy/index.html\n",
+      "samples_ms": [
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 2008.894,
+          "bpack": 1049.591
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1654.734,
+          "docker": 1864.727
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 1864.392,
+          "bpack": 1128.072
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1051.926,
+          "docker": 1895.373
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 1905.557,
+          "bpack": 1047.339
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1105.09,
+          "docker": 1881.832
+        }
+      ]
+    },
+    "redis": {
+      "reference": "redis:7-alpine",
+      "digest": "sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446",
+      "dockerfile": "FROM redis:7-alpine@sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446\nRUN redis-server --version\nCOPY payload /usr/local/etc/redis/bench.conf\nCMD [\"redis-server\",\"/usr/local/etc/redis/bench.conf\"]\n",
+      "samples_ms": [
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1485.208,
+          "docker": 1883.612
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 1829.3,
+          "bpack": 927.025
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1163.845,
+          "docker": 1831.551
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 1897.033,
+          "bpack": 980.982
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1958.394,
+          "docker": 1875.628
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 1909.814,
+          "bpack": 914.116
+        }
+      ]
+    },
+    "nginx": {
+      "reference": "nginx:stable-alpine",
+      "digest": "sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90",
+      "dockerfile": "FROM nginx:stable-alpine@sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90\nRUN --network=none nginx -t\nCOPY payload /usr/share/nginx/html/index.html\n",
+      "samples_ms": [
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 2106.164,
+          "bpack": 1176.226
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1799.641,
+          "docker": 2083.866
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 2132.186,
+          "bpack": 1151.115
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1236.769,
+          "docker": 2076.392
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 2185.195,
+          "bpack": 2189.776
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1160.39,
+          "docker": 2589.203
+        }
+      ]
+    },
+    "postgres": {
+      "reference": "postgres:17-alpine",
+      "digest": "sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006",
+      "dockerfile": "FROM postgres:17-alpine@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006\nRUN postgres --version\nCOPY payload /docker-entrypoint-initdb.d/bench.sql\n",
+      "samples_ms": [
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 2968.596,
+          "docker": 3860.387
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 3887.753,
+          "bpack": 2950.949
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 2986.994,
+          "docker": 3692.755
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 3740.916,
+          "bpack": 2959.235
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 3567.061,
+          "docker": 4188.502
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 3695.038,
+          "bpack": 4111.389
+        }
+      ]
+    },
+    "httpd": {
+      "reference": "httpd:2.4-alpine",
+      "digest": "sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6",
+      "dockerfile": "FROM httpd:2.4-alpine@sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6\nRUN --network=none httpd -t\nCOPY payload /usr/local/apache2/htdocs/index.html\n",
+      "samples_ms": [
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 2219.719,
+          "bpack": 1279.076
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1276.234,
+          "docker": 2179.077
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 2160.622,
+          "bpack": 1291.544
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 1234.518,
+          "docker": 2229.761
+        },
+        {
+          "first": "docker",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "docker": 2317.637,
+          "bpack": 1333.474
+        },
+        {
+          "first": "bpack",
+          "worker": "v0.35.2",
+          "initial_cache": "0B",
+          "bpack": 2121.077,
+          "docker": 2232.209
+        }
+      ]
+    }
+  }
+}

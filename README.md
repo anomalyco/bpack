@@ -169,15 +169,16 @@ small application changes, not arbitrary compilations or image pushes.
 
 ### Cold base images
 
-[Raw samples](benchmarks/cold-linux-amd64.json) · [Harness](benchmarks/cold.py)
+[Optimized samples](benchmarks/cold-parallel-linux-amd64.json) ·
+[Sequential baseline](benchmarks/cold-linux-amd64.json) · [Harness](benchmarks/cold.py)
 
-| Base | Docker Buildx | bpack |
-| --- | ---: | ---: |
-| Caddy | 1.896 s | 2.016 s |
-| Redis | 1.966 s | 2.143 s |
-| Nginx | 2.176 s | 2.558 s |
-| PostgreSQL | 3.846 s | 4.965 s |
-| Apache HTTP Server | 2.241 s | 2.524 s |
+| Base | Docker Buildx | bpack | Speedup |
+| --- | ---: | ---: | ---: |
+| Caddy | 1.889 s | 1.079 s | 1.75× |
+| Redis | 1.880 s | 1.072 s | 1.75× |
+| Nginx | 2.119 s | 1.206 s | 1.76× |
+| PostgreSQL | 3.801 s | 2.978 s | 1.28× |
+| Apache HTTP Server | 2.225 s | 1.285 s | 1.73× |
 
 Run `python3 benchmarks/cold.py`. Each of six alternating pairs per image
 uses a fresh bpack store and a disposable Docker container builder with
@@ -185,5 +186,11 @@ zero cached bytes. Both use `--pull --no-cache`. Medians include registry
 downloads, unpacking, RUN, COPY and local OCI export. Builder bootstrap,
 verification and cleanup are outside the timer. The cold test uses Docker's
 container driver to isolate caches, unlike the warm test's default driver.
-Docker won 27 of 30 pairs. Across these five images, bpack took 14.6% longer
-(geometric mean of median time ratios).
+
+bpack starts the largest blobs first and fetches up to six concurrently,
+with a 256 MiB budget for declared sizes in flight (larger blobs run alone).
+Every blob is verified before the reference is published. Layers are still
+applied in manifest order. On this host, bpack won 27 of 30 pairs and took
+39% less time than Docker across the five images (geometric mean of median
+time ratios). The sequential version took 14.6% longer than Docker. Results
+include network latency and will vary with registry and host conditions.

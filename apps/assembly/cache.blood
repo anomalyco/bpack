@@ -20,8 +20,20 @@ fn install_blob(ws: Workspace, src: str, dst: str, d: Blob) needs { std.sys.Fs, 
     let proof = "${ws.cache}/verified/${sha(dst)}"
     let key = fingerprint(dst, d)
     if key != "" && (std.sys.Fs.read_text(proof) ?? "") == key { return }
-    let bytes = verified(src, d)?
-    put(dst, bytes)?
+    if d.size >= 1048576 {
+        // Let copy_file_range share extents on supporting filesystems. Verify
+        // the staged copy before publishing; the output must not alias the cache.
+        let parent = std.path.parent(dst) ?? fail Invalid { why: "missing blob directory" }
+        let temp = temp_root(parent)?
+        defer { let _ = try std.sys.Fs.remove_tree(temp) }
+        let path = "$temp/blob"
+        let _ = std.sys.Fs.copy_file_with(src, path, std.sys.CopyOptions {})?
+        let _ = verified(path, d)?
+        std.sys.Fs.rename(path, dst)?
+    } else {
+        let bytes = verified(src, d)?
+        put(dst, bytes)?
+    }
     let after = fingerprint(dst, d)
     if after != "" { std.sys.Fs.write(proof, std.text.to_bytes(after))? }
 }
