@@ -1,0 +1,1052 @@
+{
+  "alpine": {
+    "reference": "alpine:3.22",
+    "digest": "sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63",
+    "dockerfile": "FROM alpine:3.22@sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63\nCOPY payload /test.sh\nRUN sh -n /test.sh\nCMD [\"sh\",\"/test.sh\"]\n",
+    "warmup": [
+      {
+        "bpack": 1140.1,
+        "reused": false,
+        "docker": 733.2
+      }
+    ],
+    "unchanged": [
+      {
+        "bpack": 956.22,
+        "reused": true,
+        "docker": 685.42
+      },
+      {
+        "docker": 695.46,
+        "bpack": 615.64,
+        "reused": true
+      },
+      {
+        "bpack": 592.26,
+        "reused": true,
+        "docker": 781.32
+      },
+      {
+        "docker": 685.1,
+        "bpack": 560.66,
+        "reused": true
+      },
+      {
+        "bpack": 556.74,
+        "reused": true,
+        "docker": 688.48
+      },
+      {
+        "docker": 696.9,
+        "bpack": 861.79,
+        "reused": true
+      }
+    ],
+    "edited": [
+      {
+        "bpack": 942.54,
+        "reused": false,
+        "docker": 679.9
+      },
+      {
+        "docker": 1008.91,
+        "bpack": 650.74,
+        "reused": false
+      },
+      {
+        "bpack": 989.66,
+        "reused": false,
+        "docker": 678.79
+      },
+      {
+        "docker": 986.01,
+        "bpack": 646.7,
+        "reused": false
+      }
+    ],
+    "fresh_warmup": [
+      {
+        "bpack": 921.5,
+        "reused": false,
+        "docker": 688.12
+      }
+    ],
+    "fresh": [
+      {
+        "bpack": 969.74,
+        "reused": false,
+        "docker": 1013.28
+      },
+      {
+        "docker": 968.88,
+        "bpack": 973.14,
+        "reused": false
+      },
+      {
+        "bpack": 941.02,
+        "reused": false,
+        "docker": 981.86
+      },
+      {
+        "docker": 972.63,
+        "bpack": 1128.33,
+        "reused": false
+      },
+      {
+        "bpack": 938.19,
+        "reused": false,
+        "docker": 1007.68
+      },
+      {
+        "docker": 1050.64,
+        "bpack": 946.96,
+        "reused": false
+      }
+    ]
+  },
+  "busybox": {
+    "reference": "busybox:1.37",
+    "digest": "sha256:aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a",
+    "dockerfile": "FROM busybox:1.37@sha256:aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a\nCOPY payload /test.sh\nRUN sh -n /test.sh\nCMD [\"sh\",\"/test.sh\"]\n",
+    "warmup": [
+      {
+        "docker": 1715.72,
+        "bpack": 1007.25,
+        "reused": false
+      }
+    ],
+    "unchanged": [
+      {
+        "docker": 799.04,
+        "bpack": 927.5,
+        "reused": true
+      },
+      {
+        "bpack": 1065.18,
+        "reused": true,
+        "docker": 1367.08
+      },
+      {
+        "docker": 992.92,
+        "bpack": 589.39,
+        "reused": true
+      },
+      {
+        "bpack": 549.37,
+        "reused": true,
+        "docker": 682.14
+      },
+      {
+        "docker": 679.72,
+        "bpack": 577.1,
+        "reused": true
+      },
+      {
+        "bpack": 615.86,
+        "reused": true,
+        "docker": 688.17
+      }
+    ],
+    "edited": [
+      {
+        "docker": 1012.58,
+        "bpack": 642.08,
+        "reused": false
+      },
+      {
+        "bpack": 957.43,
+        "reused": false,
+        "docker": 677.33
+      },
+      {
+        "docker": 1016.01,
+        "bpack": 644.74,
+        "reused": false
+      },
+      {
+        "bpack": 980.63,
+        "reused": false,
+        "docker": 684.45
+      }
+    ],
+    "fresh_warmup": [
+      {
+        "docker": 950.95,
+        "bpack": 635.22,
+        "reused": false
+      }
+    ],
+    "fresh": [
+      {
+        "docker": 1005.08,
+        "bpack": 923.59,
+        "reused": false
+      },
+      {
+        "bpack": 930.17,
+        "reused": false,
+        "docker": 995.78
+      },
+      {
+        "docker": 969.49,
+        "bpack": 1240.3,
+        "reused": false
+      },
+      {
+        "bpack": 910.49,
+        "reused": false,
+        "docker": 985.57
+      },
+      {
+        "docker": 951.75,
+        "bpack": 956.69,
+        "reused": false
+      },
+      {
+        "bpack": 1072.34,
+        "reused": false,
+        "docker": 990.18
+      }
+    ]
+  },
+  "caddy": {
+    "reference": "caddy:2-alpine",
+    "digest": "sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424",
+    "dockerfile": "FROM caddy:2-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424\nRUN caddy version\nCOPY payload /usr/share/caddy/index.html\n",
+    "warmup": [
+      {
+        "docker": 2548.24,
+        "bpack": 924.12,
+        "reused": false
+      }
+    ],
+    "unchanged": [
+      {
+        "docker": 825.45,
+        "bpack": 636.29,
+        "reused": true
+      },
+      {
+        "bpack": 972.4,
+        "reused": true,
+        "docker": 870.31
+      },
+      {
+        "docker": 836.93,
+        "bpack": 639.93,
+        "reused": true
+      },
+      {
+        "bpack": 644.44,
+        "reused": true,
+        "docker": 861.74
+      },
+      {
+        "docker": 1043.93,
+        "bpack": 773.19,
+        "reused": true
+      },
+      {
+        "bpack": 641.11,
+        "reused": true,
+        "docker": 835.95
+      }
+    ],
+    "edited": [
+      {
+        "docker": 980.69,
+        "bpack": 840.36,
+        "reused": false
+      },
+      {
+        "bpack": 1007.46,
+        "reused": false,
+        "docker": 871.13
+      },
+      {
+        "docker": 993.46,
+        "bpack": 818.82,
+        "reused": false
+      },
+      {
+        "bpack": 1006.5,
+        "reused": false,
+        "docker": 833.64
+      }
+    ],
+    "fresh_warmup": [
+      {
+        "docker": 1071.0,
+        "bpack": 896.19,
+        "reused": false
+      }
+    ],
+    "fresh": [
+      {
+        "docker": 1006.16,
+        "bpack": 1261.13,
+        "reused": false
+      },
+      {
+        "bpack": 991.69,
+        "reused": false,
+        "docker": 1004.14
+      },
+      {
+        "docker": 1395.42,
+        "bpack": 1179.69,
+        "reused": false
+      },
+      {
+        "bpack": 1090.15,
+        "reused": false,
+        "docker": 1116.77
+      },
+      {
+        "docker": 1083.96,
+        "bpack": 1003.09,
+        "reused": false
+      },
+      {
+        "bpack": 976.87,
+        "reused": false,
+        "docker": 1027.51
+      }
+    ]
+  },
+  "httpd": {
+    "reference": "httpd:2.4-alpine",
+    "digest": "sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6",
+    "dockerfile": "FROM httpd:2.4-alpine@sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6\nRUN httpd -t\nCOPY payload /usr/local/apache2/htdocs/index.html\n",
+    "warmup": [
+      {
+        "bpack": 3080.28,
+        "reused": false,
+        "docker": 857.88
+      }
+    ],
+    "unchanged": [
+      {
+        "bpack": 628.63,
+        "reused": true,
+        "docker": 834.97
+      },
+      {
+        "docker": 806.22,
+        "bpack": 623.24,
+        "reused": true
+      },
+      {
+        "bpack": 628.28,
+        "reused": true,
+        "docker": 926.73
+      },
+      {
+        "docker": 830.5,
+        "bpack": 639.97,
+        "reused": true
+      },
+      {
+        "bpack": 644.44,
+        "reused": true,
+        "docker": 811.54
+      },
+      {
+        "docker": 829.85,
+        "bpack": 634.05,
+        "reused": true
+      }
+    ],
+    "edited": [
+      {
+        "bpack": 1039.28,
+        "reused": false,
+        "docker": 872.78
+      },
+      {
+        "docker": 1021.5,
+        "bpack": 839.16,
+        "reused": false
+      },
+      {
+        "bpack": 986.12,
+        "reused": false,
+        "docker": 825.34
+      },
+      {
+        "docker": 1107.85,
+        "bpack": 828.44,
+        "reused": false
+      }
+    ],
+    "fresh_warmup": [
+      {
+        "bpack": 990.2,
+        "reused": false,
+        "docker": 947.55
+      }
+    ],
+    "fresh": [
+      {
+        "bpack": 1371.46,
+        "reused": false,
+        "docker": 997.98
+      },
+      {
+        "docker": 968.86,
+        "bpack": 1000.02,
+        "reused": false
+      },
+      {
+        "bpack": 996.46,
+        "reused": false,
+        "docker": 983.05
+      },
+      {
+        "docker": 972.44,
+        "bpack": 1002.87,
+        "reused": false
+      },
+      {
+        "bpack": 995.25,
+        "reused": false,
+        "docker": 1013.9
+      },
+      {
+        "docker": 977.29,
+        "bpack": 1001.51,
+        "reused": false
+      }
+    ]
+  },
+  "nginx": {
+    "reference": "nginx:stable-alpine",
+    "digest": "sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90",
+    "dockerfile": "FROM nginx:stable-alpine@sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90\nRUN nginx -t\nCOPY payload /usr/share/nginx/html/index.html\n",
+    "warmup": [
+      {
+        "bpack": 8444.66,
+        "reused": false,
+        "docker": 2453.22
+      }
+    ],
+    "unchanged": [
+      {
+        "bpack": 1087.69,
+        "reused": true,
+        "docker": 2280.15
+      },
+      {
+        "docker": 2138.24,
+        "bpack": 1495.0,
+        "reused": true
+      },
+      {
+        "bpack": 1385.48,
+        "reused": true,
+        "docker": 2043.19
+      },
+      {
+        "docker": 2025.91,
+        "bpack": 1320.76,
+        "reused": true
+      },
+      {
+        "bpack": 1098.43,
+        "reused": true,
+        "docker": 2172.24
+      },
+      {
+        "docker": 2062.55,
+        "bpack": 1271.39,
+        "reused": true
+      }
+    ],
+    "edited": [
+      {
+        "bpack": 2726.72,
+        "reused": false,
+        "docker": 1725.1
+      },
+      {
+        "docker": 2829.93,
+        "bpack": 1811.86,
+        "reused": false
+      },
+      {
+        "bpack": 2704.77,
+        "reused": false,
+        "docker": 1926.93
+      },
+      {
+        "docker": 2885.04,
+        "bpack": 1945.42,
+        "reused": false
+      }
+    ],
+    "fresh_warmup": [
+      {
+        "bpack": 1116.34,
+        "reused": false,
+        "docker": 1052.08
+      }
+    ],
+    "fresh": [
+      {
+        "bpack": 1239.68,
+        "reused": false,
+        "docker": 1044.81
+      },
+      {
+        "docker": 1043.14,
+        "bpack": 1134.55,
+        "reused": false
+      },
+      {
+        "bpack": 1022.85,
+        "reused": false,
+        "docker": 1296.66
+      },
+      {
+        "docker": 1253.22,
+        "bpack": 1433.76,
+        "reused": false
+      },
+      {
+        "bpack": 1020.83,
+        "reused": false,
+        "docker": 1024.2
+      },
+      {
+        "docker": 1012.13,
+        "bpack": 1057.31,
+        "reused": false
+      }
+    ]
+  },
+  "node": {
+    "reference": "node:22-alpine",
+    "digest": "sha256:b68355f52e69a1401b0dfa53f8655f4fe906cf92729e6a5a4b25966de109c975",
+    "dockerfile": "FROM node:22-alpine@sha256:b68355f52e69a1401b0dfa53f8655f4fe906cf92729e6a5a4b25966de109c975\nWORKDIR /app\nCOPY payload main.js\nRUN node --check main.js\nCMD [\"node\",\"main.js\"]\n",
+    "warmup": [
+      {
+        "docker": 7335.91,
+        "bpack": 2073.17,
+        "reused": false
+      }
+    ],
+    "unchanged": [
+      {
+        "docker": 2343.71,
+        "bpack": 1371.19,
+        "reused": true
+      },
+      {
+        "bpack": 1414.39,
+        "reused": true,
+        "docker": 2211.67
+      },
+      {
+        "docker": 2590.02,
+        "bpack": 1374.43,
+        "reused": true
+      },
+      {
+        "bpack": 1524.18,
+        "reused": true,
+        "docker": 2207.95
+      },
+      {
+        "docker": 2199.6,
+        "bpack": 1393.1,
+        "reused": true
+      },
+      {
+        "bpack": 1377.12,
+        "reused": true,
+        "docker": 1936.98
+      }
+    ],
+    "edited": [
+      {
+        "docker": 3825.13,
+        "bpack": 1940.18,
+        "reused": false
+      },
+      {
+        "bpack": 3572.8,
+        "reused": false,
+        "docker": 1901.76
+      },
+      {
+        "docker": 3376.6,
+        "bpack": 2183.58,
+        "reused": false
+      },
+      {
+        "bpack": 3112.76,
+        "reused": false,
+        "docker": 1871.89
+      }
+    ],
+    "fresh_warmup": [
+      {
+        "docker": 1335.25,
+        "bpack": 1060.86,
+        "reused": false
+      }
+    ],
+    "fresh": [
+      {
+        "docker": 1326.47,
+        "bpack": 1384.94,
+        "reused": false
+      },
+      {
+        "bpack": 1429.48,
+        "reused": false,
+        "docker": 1413.54
+      },
+      {
+        "docker": 1298.34,
+        "bpack": 1380.41,
+        "reused": false
+      },
+      {
+        "bpack": 1476.32,
+        "reused": false,
+        "docker": 1327.93
+      },
+      {
+        "docker": 1393.02,
+        "bpack": 1470.13,
+        "reused": false
+      },
+      {
+        "bpack": 1356.63,
+        "reused": false,
+        "docker": 1327.98
+      }
+    ]
+  },
+  "postgres": {
+    "reference": "postgres:17-alpine",
+    "digest": "sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006",
+    "dockerfile": "FROM postgres:17-alpine@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006\nRUN postgres --version\nCOPY payload /docker-entrypoint-initdb.d/bench.sql\n",
+    "warmup": [
+      {
+        "bpack": 10979.93,
+        "reused": false,
+        "docker": 2860.7
+      }
+    ],
+    "unchanged": [
+      {
+        "bpack": 1800.2,
+        "reused": true,
+        "docker": 2657.93
+      },
+      {
+        "docker": 2390.99,
+        "bpack": 1667.19,
+        "reused": true
+      },
+      {
+        "bpack": 1633.79,
+        "reused": true,
+        "docker": 2421.86
+      },
+      {
+        "docker": 2916.51,
+        "bpack": 1811.06,
+        "reused": true
+      },
+      {
+        "bpack": 1603.78,
+        "reused": true,
+        "docker": 2681.35
+      },
+      {
+        "docker": 2482.27,
+        "bpack": 1597.53,
+        "reused": true
+      }
+    ],
+    "edited": [
+      {
+        "bpack": 3805.24,
+        "reused": false,
+        "docker": 2479.86
+      },
+      {
+        "docker": 4044.3,
+        "bpack": 3246.62,
+        "reused": false
+      },
+      {
+        "bpack": 4136.72,
+        "reused": false,
+        "docker": 2587.11
+      },
+      {
+        "docker": 4013.35,
+        "bpack": 2975.55,
+        "reused": false
+      }
+    ],
+    "fresh_warmup": [
+      {
+        "bpack": 1691.29,
+        "reused": false,
+        "docker": 1366.41
+      }
+    ],
+    "fresh": [
+      {
+        "bpack": 1683.06,
+        "reused": false,
+        "docker": 1477.44
+      },
+      {
+        "docker": 1455.68,
+        "bpack": 1633.37,
+        "reused": false
+      },
+      {
+        "bpack": 2003.19,
+        "reused": false,
+        "docker": 1469.83
+      },
+      {
+        "docker": 1441.34,
+        "bpack": 1660.22,
+        "reused": false
+      },
+      {
+        "bpack": 1653.1,
+        "reused": false,
+        "docker": 1540.94
+      },
+      {
+        "docker": 2957.76,
+        "bpack": 1653.65,
+        "reused": false
+      }
+    ]
+  },
+  "python": {
+    "reference": "python:3.13-slim",
+    "digest": "sha256:e123d49d13f666b842ae2b925bf30703910481c67c89edc0a6b42e09d2b2168d",
+    "dockerfile": "FROM python:3.13-slim@sha256:e123d49d13f666b842ae2b925bf30703910481c67c89edc0a6b42e09d2b2168d\nWORKDIR /app\nCOPY payload main.py\nRUN python -m py_compile main.py\nCMD [\"python\",\"main.py\"]\n",
+    "warmup": [
+      {
+        "bpack": 7845.16,
+        "reused": false,
+        "docker": 2150.0
+      }
+    ],
+    "unchanged": [
+      {
+        "bpack": 1243.73,
+        "reused": true,
+        "docker": 2061.61
+      },
+      {
+        "docker": 2048.24,
+        "bpack": 1305.04,
+        "reused": true
+      },
+      {
+        "bpack": 1212.21,
+        "reused": true,
+        "docker": 2188.01
+      },
+      {
+        "docker": 1894.66,
+        "bpack": 1497.07,
+        "reused": true
+      },
+      {
+        "bpack": 1426.96,
+        "reused": true,
+        "docker": 1823.22
+      },
+      {
+        "docker": 2055.17,
+        "bpack": 1351.39,
+        "reused": true
+      }
+    ],
+    "edited": [
+      {
+        "bpack": 3184.66,
+        "reused": false,
+        "docker": 1554.54
+      },
+      {
+        "docker": 2377.93,
+        "bpack": 1662.77,
+        "reused": false
+      },
+      {
+        "bpack": 2597.45,
+        "reused": false,
+        "docker": 1397.67
+      },
+      {
+        "docker": 2523.79,
+        "bpack": 1669.89,
+        "reused": false
+      }
+    ],
+    "fresh_warmup": [
+      {
+        "bpack": 1384.0,
+        "reused": false,
+        "docker": 983.04
+      }
+    ],
+    "fresh": [
+      {
+        "bpack": 1648.78,
+        "reused": false,
+        "docker": 1367.1
+      },
+      {
+        "docker": 1325.53,
+        "bpack": 1357.66,
+        "reused": false
+      },
+      {
+        "bpack": 1331.31,
+        "reused": false,
+        "docker": 1320.26
+      },
+      {
+        "docker": 1296.22,
+        "bpack": 1358.42,
+        "reused": false
+      },
+      {
+        "bpack": 1440.91,
+        "reused": false,
+        "docker": 1325.84
+      },
+      {
+        "docker": 1306.14,
+        "bpack": 1358.24,
+        "reused": false
+      }
+    ]
+  },
+  "redis": {
+    "reference": "redis:7-alpine",
+    "digest": "sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446",
+    "dockerfile": "FROM redis:7-alpine@sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446\nRUN redis-server --version\nCOPY payload /usr/local/etc/redis/bench.conf\nCMD [\"redis-server\",\"/usr/local/etc/redis/bench.conf\"]\n",
+    "warmup": [
+      {
+        "docker": 6465.2,
+        "bpack": 1697.9,
+        "reused": false
+      }
+    ],
+    "unchanged": [
+      {
+        "docker": 1927.99,
+        "bpack": 1045.85,
+        "reused": true
+      },
+      {
+        "bpack": 1035.3,
+        "reused": true,
+        "docker": 1671.38
+      },
+      {
+        "docker": 1760.01,
+        "bpack": 1060.75,
+        "reused": true
+      },
+      {
+        "bpack": 1203.52,
+        "reused": true,
+        "docker": 1897.65
+      },
+      {
+        "docker": 1906.79,
+        "bpack": 1201.9,
+        "reused": true
+      },
+      {
+        "bpack": 1055.2,
+        "reused": true,
+        "docker": 2250.97
+      }
+    ],
+    "edited": [
+      {
+        "docker": 2597.25,
+        "bpack": 1762.93,
+        "reused": false
+      },
+      {
+        "bpack": 2866.78,
+        "reused": false,
+        "docker": 1941.92
+      },
+      {
+        "docker": 2767.71,
+        "bpack": 1797.08,
+        "reused": false
+      },
+      {
+        "bpack": 2592.71,
+        "reused": false,
+        "docker": 1788.04
+      }
+    ],
+    "fresh_warmup": [
+      {
+        "docker": 983.0,
+        "bpack": 778.29,
+        "reused": false
+      }
+    ],
+    "fresh": [
+      {
+        "docker": 940.45,
+        "bpack": 940.94,
+        "reused": false
+      },
+      {
+        "bpack": 933.35,
+        "reused": false,
+        "docker": 975.31
+      },
+      {
+        "docker": 924.75,
+        "bpack": 947.38,
+        "reused": false
+      },
+      {
+        "bpack": 944.39,
+        "reused": false,
+        "docker": 962.84
+      },
+      {
+        "docker": 923.44,
+        "bpack": 1050.08,
+        "reused": false
+      },
+      {
+        "bpack": 930.91,
+        "reused": false,
+        "docker": 1012.27
+      }
+    ]
+  },
+  "ubuntu": {
+    "reference": "ubuntu:24.04",
+    "digest": "sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a",
+    "dockerfile": "FROM ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a\nCOPY payload /test.sh\nRUN sh -n /test.sh\nCMD [\"sh\",\"/test.sh\"]\n",
+    "warmup": [
+      {
+        "docker": 4254.81,
+        "bpack": 1271.19,
+        "reused": false
+      }
+    ],
+    "unchanged": [
+      {
+        "docker": 1231.02,
+        "bpack": 1054.68,
+        "reused": true
+      },
+      {
+        "bpack": 956.5,
+        "reused": true,
+        "docker": 1226.99
+      },
+      {
+        "docker": 1114.55,
+        "bpack": 1252.83,
+        "reused": true
+      },
+      {
+        "bpack": 1051.05,
+        "reused": true,
+        "docker": 1437.54
+      },
+      {
+        "docker": 1398.91,
+        "bpack": 896.1,
+        "reused": true
+      },
+      {
+        "bpack": 1091.8,
+        "reused": true,
+        "docker": 1284.31
+      }
+    ],
+    "edited": [
+      {
+        "docker": 1935.33,
+        "bpack": 1364.01,
+        "reused": false
+      },
+      {
+        "bpack": 2406.73,
+        "reused": false,
+        "docker": 1127.99
+      },
+      {
+        "docker": 2118.6,
+        "bpack": 1326.95,
+        "reused": false
+      },
+      {
+        "bpack": 1620.07,
+        "reused": false,
+        "docker": 1057.97
+      }
+    ],
+    "fresh_warmup": [
+      {
+        "docker": 1112.05,
+        "bpack": 831.99,
+        "reused": false
+      }
+    ],
+    "fresh": [
+      {
+        "docker": 1125.56,
+        "bpack": 1156.5,
+        "reused": false
+      },
+      {
+        "bpack": 1159.14,
+        "reused": false,
+        "docker": 1114.13
+      },
+      {
+        "docker": 1083.04,
+        "bpack": 1117.33,
+        "reused": false
+      },
+      {
+        "bpack": 1211.92,
+        "reused": false,
+        "docker": 1115.45
+      },
+      {
+        "docker": 1081.46,
+        "bpack": 1114.13,
+        "reused": false
+      },
+      {
+        "bpack": 1116.77,
+        "reused": false,
+        "docker": 1127.17
+      }
+    ]
+  }
+}

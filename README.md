@@ -210,3 +210,40 @@ warmup. The largest wins include avoiding redundant imports. Both clients
 use the same BuildKit worker for the last three rows. The uncached result is
 particularly noisy: the previous run was 1,007 ms for Docker and 1,031 ms
 for bpack, so the latest win doesn't establish a consistent uncached advantage.
+
+### Ten official base images
+
+Run `python3 bench_images.py` with the same `BUILDX_BUILDER` and `BUILDKIT_HOST`
+setup. The [raw samples and Dockerfiles](benchmarks/images-linux-amd64.json)
+use pinned Linux amd64 manifests from Docker Hub. These are small application
+builds **on top of** the official images. Both clients use the same BuildKit
+worker, including Docker load time, with no timed registry pushes or startup
+checks. The script tests HTTP responses, Redis configuration, PostgreSQL
+initialization SQL, or the program's output using the loaded images.
+
+| Base | Unchanged: Docker / bpack (ms) | Independent edit: Docker / bpack (ms) |
+| --- | ---: | ---: |
+| Nginx stable Alpine | 2100 / 1296 | 1044 / 1096 |
+| Redis 7 Alpine | 1902 / 1058 | 952 / 943 |
+| PostgreSQL 17 Alpine | 2570 / 1650 | 1474 / 1657 |
+| Node 22 Alpine | 2210 / 1385 | 1328 / 1407 |
+| Python 3.13 slim | 2052 / 1328 | 1323 / 1358 |
+| Ubuntu 24.04 | 1258 / 1053 | 1115 / 1137 |
+| Alpine 3.22 | 692 / 604 | 995 / 958 |
+| BusyBox 1.37 | 744 / 603 | 988 / 943 |
+| Apache HTTP Server 2.4 Alpine | 830 / 631 | 980 / 1001 |
+| Caddy 2 Alpine | 849 / 643 | 1056 / 1047 |
+
+Medians of six alternating pairs per column, after warmup. Compare within
+columns: the two phases were run separately under different host load. The
+unchanged case checks matching runtime config and layer diff IDs. In the
+initial shared-edit experiment (`edited`), the second builder won all 40
+pairs: it could reuse the first builder's work. That diagnostic is excluded
+from the table. The `fresh` phase (`--fresh-only` to run separately) gives
+each builder its own random payload of the same length per pair and verifies
+the bytes in both loaded images. `fresh_warmup` records its separate warmup.
+
+On this host, bpack reused the existing Docker tag in all 60 unchanged
+builds, with 29% less time across the ten images (geometric mean of median
+time ratios). With real edits, neither client had a clear overall advantage:
+bpack took 2% longer and eight of ten medians were within 5%.
