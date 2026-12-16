@@ -1,0 +1,541 @@
+{
+  "binary": "sha256:f788cf4218ef8593f498d75d5263ff3acb6c40b7dadf90f994cd65d8cc294ad3",
+  "kernel": "7.1.3-arch1-2",
+  "podman": "podman version 6.1.4",
+  "images": {
+    "caddy": {
+      "dockerfile": "FROM docker.io/library/caddy:2-alpine@sha256:fc9cbc100585871d18d4e451cca7021785c90a7006087427ae5ceb3e4efe6424\nRUN --network=none caddy version\nCOPY payload /usr/share/caddy/index.html\n",
+      "samples_ms": [
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1194.086,
+            "podman_local": 1937.239,
+            "podman_oci": 2129.659
+          },
+          "prepulled": {
+            "bpack": 53.54,
+            "podman_local": 686.43,
+            "podman_oci": 911.004
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1372.176,
+            "podman_oci": 2362.7,
+            "podman_local": 1833.277
+          },
+          "prepulled": {
+            "bpack": 54.13,
+            "podman_oci": 896.841,
+            "podman_local": 688.106
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_local": 2940.499,
+            "bpack": 1129.685,
+            "podman_oci": 2348.727
+          },
+          "prepulled": {
+            "podman_local": 710.308,
+            "bpack": 50.541,
+            "podman_oci": 909.115
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_local": 2050.474,
+            "podman_oci": 2117.745,
+            "bpack": 1079.952
+          },
+          "prepulled": {
+            "podman_local": 706.522,
+            "podman_oci": 894.99,
+            "bpack": 55.187
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_oci": 2225.477,
+            "bpack": 1235.593,
+            "podman_local": 2060.609
+          },
+          "prepulled": {
+            "podman_oci": 969.093,
+            "bpack": 60.847,
+            "podman_local": 721.113
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_oci": 2324.821,
+            "podman_local": 1841.546,
+            "bpack": 1006.443
+          },
+          "prepulled": {
+            "podman_oci": 833.071,
+            "podman_local": 643.892,
+            "bpack": 49.432
+          }
+        }
+      ]
+    },
+    "redis": {
+      "dockerfile": "FROM docker.io/library/redis:7-alpine@sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446\nRUN redis-server --version\nCOPY payload /usr/local/etc/redis/bench.conf\nCMD [\"redis-server\",\"/usr/local/etc/redis/bench.conf\"]\n",
+      "samples_ms": [
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 927.351,
+            "podman_oci": 2259.995,
+            "podman_local": 1996.553
+          },
+          "prepulled": {
+            "bpack": 46.295,
+            "podman_oci": 1089.852,
+            "podman_local": 828.859
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_local": 2005.39,
+            "bpack": 968.546,
+            "podman_oci": 2472.118
+          },
+          "prepulled": {
+            "podman_local": 885.041,
+            "bpack": 43.696,
+            "podman_oci": 1122.634
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_local": 2005.604,
+            "podman_oci": 2216.562,
+            "bpack": 912.992
+          },
+          "prepulled": {
+            "podman_local": 860.107,
+            "podman_oci": 1092.912,
+            "bpack": 45.073
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_oci": 2272.016,
+            "bpack": 924.662,
+            "podman_local": 1958.04
+          },
+          "prepulled": {
+            "podman_oci": 1109.319,
+            "bpack": 42.556,
+            "podman_local": 828.289
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_oci": 2875.832,
+            "podman_local": 2440.994,
+            "bpack": 1034.632
+          },
+          "prepulled": {
+            "podman_oci": 1163.296,
+            "podman_local": 853.998,
+            "bpack": 43.009
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1047.121,
+            "podman_local": 2026.634,
+            "podman_oci": 2197.207
+          },
+          "prepulled": {
+            "bpack": 48.411,
+            "podman_local": 798.006,
+            "podman_oci": 1013.313
+          }
+        }
+      ]
+    },
+    "nginx": {
+      "dockerfile": "FROM docker.io/library/nginx:stable-alpine@sha256:e34b30a4e3653605a212b827a52133b54fb40b187547e5899ecd5f0cbe5f9e90\nRUN --network=none nginx -t\nCOPY payload /usr/share/nginx/html/index.html\n",
+      "samples_ms": [
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_local": 1976.946,
+            "bpack": 1162.211,
+            "podman_oci": 2345.645
+          },
+          "prepulled": {
+            "podman_local": 711.221,
+            "bpack": 58.668,
+            "podman_oci": 1002.096
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_local": 1976.141,
+            "podman_oci": 2245.008,
+            "bpack": 1523.988
+          },
+          "prepulled": {
+            "podman_local": 711.713,
+            "podman_oci": 1024.442,
+            "bpack": 55.377
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_oci": 2315.372,
+            "bpack": 1172.413,
+            "podman_local": 2044.487
+          },
+          "prepulled": {
+            "podman_oci": 1006.937,
+            "bpack": 58.815,
+            "podman_local": 709.035
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_oci": 2231.275,
+            "podman_local": 1974.176,
+            "bpack": 1165.814
+          },
+          "prepulled": {
+            "podman_oci": 1033.436,
+            "podman_local": 714.564,
+            "bpack": 59.148
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1127.287,
+            "podman_local": 1971.343,
+            "podman_oci": 2405.47
+          },
+          "prepulled": {
+            "bpack": 60.924,
+            "podman_local": 738.099,
+            "podman_oci": 1001.693
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1121.26,
+            "podman_oci": 2173.815,
+            "podman_local": 2037.006
+          },
+          "prepulled": {
+            "bpack": 63.008,
+            "podman_oci": 915.148,
+            "podman_local": 678.588
+          }
+        }
+      ]
+    },
+    "postgres": {
+      "dockerfile": "FROM docker.io/library/postgres:17-alpine@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006\nRUN postgres --version\nCOPY payload /docker-entrypoint-initdb.d/bench.sql\n",
+      "samples_ms": [
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_local": 4255.316,
+            "podman_oci": 4657.079,
+            "bpack": 3694.917
+          },
+          "prepulled": {
+            "podman_local": 972.2,
+            "podman_oci": 1414.319,
+            "bpack": 83.488
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_oci": 5848.705,
+            "bpack": 3058.545,
+            "podman_local": 3807.853
+          },
+          "prepulled": {
+            "podman_oci": 1420.07,
+            "bpack": 80.741,
+            "podman_local": 752.259
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_oci": 7163.087,
+            "podman_local": 4959.031,
+            "bpack": 3011.343
+          },
+          "prepulled": {
+            "podman_oci": 1431.341,
+            "podman_local": 743.427,
+            "bpack": 80.747
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 3780.268,
+            "podman_local": 3907.26,
+            "podman_oci": 5045.315
+          },
+          "prepulled": {
+            "bpack": 83.217,
+            "podman_local": 748.566,
+            "podman_oci": 1403.862
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 3027.127,
+            "podman_oci": 5512.152,
+            "podman_local": 4963.191
+          },
+          "prepulled": {
+            "bpack": 85.632,
+            "podman_oci": 1408.013,
+            "podman_local": 752.614
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_local": 4582.56,
+            "bpack": 2933.731,
+            "podman_oci": 4373.652
+          },
+          "prepulled": {
+            "podman_local": 705.314,
+            "bpack": 83.651,
+            "podman_oci": 1331.384
+          }
+        }
+      ]
+    },
+    "httpd": {
+      "dockerfile": "FROM docker.io/library/httpd:2.4-alpine@sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6\nRUN --network=none httpd -t\nCOPY payload /usr/local/apache2/htdocs/index.html\n",
+      "samples_ms": [
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_oci": 7476.814,
+            "bpack": 1334.721,
+            "podman_local": 7645.051
+          },
+          "prepulled": {
+            "podman_oci": 6075.267,
+            "bpack": 91.384,
+            "podman_local": 5761.228
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_oci": 8779.229,
+            "podman_local": 7276.923,
+            "bpack": 1290.368
+          },
+          "prepulled": {
+            "podman_oci": 6064.42,
+            "podman_local": 5797.01,
+            "bpack": 91.177
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1309.645,
+            "podman_local": 7295.436,
+            "podman_oci": 7475.877
+          },
+          "prepulled": {
+            "bpack": 94.907,
+            "podman_local": 5782.639,
+            "podman_oci": 6057.564
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "bpack": 1296.4,
+            "podman_oci": 7448.552,
+            "podman_local": 8718.986
+          },
+          "prepulled": {
+            "bpack": 109.998,
+            "podman_oci": 6065.212,
+            "podman_local": 5781.766
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_local": 7328.691,
+            "bpack": 1351.37,
+            "podman_oci": 7527.567
+          },
+          "prepulled": {
+            "podman_local": 5780.27,
+            "bpack": 92.768,
+            "podman_oci": 6005.614
+          }
+        },
+        {
+          "storage": "overlay",
+          "runtime": "crun",
+          "empty": {
+            "podman_local": 8512.386,
+            "podman_oci": 7417.937,
+            "bpack": 1232.527
+          },
+          "prepulled": {
+            "podman_local": 5715.566,
+            "podman_oci": 5971.676,
+            "bpack": 95.263
+          }
+        }
+      ]
+    }
+  },
+  "apache_control": {
+    "dockerfile": "FROM docker.io/library/httpd:2.4-alpine@sha256:2fa9a1c520a1ac027b0d1b7fa643adf1a0e379377707380edddecc5c00e02ac6\nRUN --network=none httpd -t -C \"ServerName localhost\"\nCOPY payload /usr/local/apache2/htdocs/index.html\n",
+    "samples_ms": [
+      {
+        "storage": "overlay",
+        "runtime": "crun",
+        "empty": {
+          "bpack": 1362.985,
+          "podman_local": 2007.018,
+          "podman_oci": 2269.716
+        },
+        "prepulled": {
+          "bpack": 100.287,
+          "podman_local": 660.456,
+          "podman_oci": 898.054
+        }
+      },
+      {
+        "storage": "overlay",
+        "runtime": "crun",
+        "empty": {
+          "bpack": 1271.075,
+          "podman_oci": 2368.213,
+          "podman_local": 2106.164
+        },
+        "prepulled": {
+          "bpack": 99.438,
+          "podman_oci": 903.613,
+          "podman_local": 664.74
+        }
+      },
+      {
+        "storage": "overlay",
+        "runtime": "crun",
+        "empty": {
+          "podman_local": 2047.956,
+          "bpack": 1234.266,
+          "podman_oci": 2216.706
+        },
+        "prepulled": {
+          "podman_local": 660.942,
+          "bpack": 92.842,
+          "podman_oci": 913.359
+        }
+      },
+      {
+        "storage": "overlay",
+        "runtime": "crun",
+        "empty": {
+          "podman_local": 2008.675,
+          "podman_oci": 2205.067,
+          "bpack": 1223.937
+        },
+        "prepulled": {
+          "podman_local": 663.464,
+          "podman_oci": 901.69,
+          "bpack": 97.674
+        }
+      },
+      {
+        "storage": "overlay",
+        "runtime": "crun",
+        "empty": {
+          "podman_oci": 3025.594,
+          "bpack": 1346.539,
+          "podman_local": 2029.832
+        },
+        "prepulled": {
+          "podman_oci": 889.643,
+          "bpack": 94.942,
+          "podman_local": 652.144
+        }
+      },
+      {
+        "storage": "overlay",
+        "runtime": "crun",
+        "empty": {
+          "podman_oci": 2382.599,
+          "podman_local": 2053.923,
+          "bpack": 1262.038
+        },
+        "prepulled": {
+          "podman_oci": 968.845,
+          "podman_local": 714.499,
+          "bpack": 93.549
+        }
+      }
+    ]
+  }
+}

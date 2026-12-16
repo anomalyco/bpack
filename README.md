@@ -206,3 +206,38 @@ applied in manifest order. On this host, bpack won 27 of 30 pairs and took
 39% less time than Docker across the five images (geometric mean of median
 time ratios). The sequential version took 14.6% longer than Docker. Results
 include network latency and will vary with registry and host conditions.
+
+### Rootless Podman, `--no-cache`
+
+[Raw data](benchmarks/podman-linux-amd64.json) · [Harness](benchmarks/podman.py)
+
+Median seconds, Linux amd64, Podman 6.1.4 with overlay storage and crun.
+Every build executes the Dockerfile instructions again. Each row compares
+bpack's local OCI layout with a normal local Podman build and with a direct
+Podman OCI layout export (`-t oci:…`). No subsequent import is timed.
+
+| Base | Empty: bpack | Podman local | Podman OCI | Pre-pulled: bpack | Podman local | Podman OCI |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Caddy | 1.162 | 1.994 | 2.275 | 0.054 | 0.697 | 0.903 |
+| Redis | 0.948 | 2.005 | 2.266 | 0.044 | 0.841 | 1.101 |
+| Nginx | 1.164 | 1.977 | 2.280 | 0.059 | 0.711 | 1.005 |
+| PostgreSQL | 3.043 | 4.419 | 5.279 | 0.083 | 0.750 | 1.411 |
+| Apache (control) | 1.267 | 2.039 | 2.319 | 0.096 | 0.662 | 0.903 |
+
+Run `python3 benchmarks/podman.py` and then `python3 benchmarks/podman.py --apache-control`.
+The six trials rotate through all six orders. Each starts with three fresh,
+independent stores, pulls the same digest-pinned base, then builds again
+with a new payload on the populated stores. Engine initialization and output
+checks are outside timing. All three use `--network=none` for RUN. Podman
+local retains a runnable image in its own storage; OCI export can incur
+additional compression and I/O. The harness checks runtime configuration
+and the copied file. It needs an existing rootless Podman installation with
+registry policy for public Docker Hub images and mapped subordinate IDs.
+
+The original Apache config test spent about five seconds trying to resolve
+Podman's generated hostname offline. For the table and aggregate comparison
+we used `httpd -t -C "ServerName localhost"` on both sides. The original
+samples remain under `images.httpd`; the rerun is `apache_control`.
+Across these five cases bpack took 41% less time than local Podman from
+empty stores and 91% less with pre-pulled bases (geometric means of the
+median ratios). These Dockerfiles run short checks, not large compilations.

@@ -26,7 +26,7 @@ def sha(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def inspect(folder, tag, name, marker):
+def inspect(folder, tag, name, marker, podman_ref=None):
     def read(desc):
         alg, digest = desc["digest"].split(":")
         assert alg == "sha256" and len(digest) == 64 and digest.isalnum()
@@ -35,8 +35,12 @@ def inspect(folder, tag, name, marker):
         return data
 
     assert json.loads((folder / "oci-layout").read_text())["imageLayoutVersion"] == "1.0.0"
-    entry, = json.loads((folder / "index.json").read_text())["manifests"]
-    assert entry["annotations"]["io.containerd.image.name"] == "docker.io/library/" + tag
+    entries = json.loads((folder / "index.json").read_text())["manifests"]
+    if podman_ref is None:
+        entry, = entries
+        assert entry["annotations"]["io.containerd.image.name"] == "docker.io/library/" + tag
+    else:
+        entry, = [d for d in entries if d.get("annotations", {}).get("org.opencontainers.image.ref.name") == podman_ref]
     manifest = json.loads(read(entry))
     cfg = json.loads(read(manifest["config"]))
     assert (cfg["os"], cfg["architecture"]) == ("linux", "amd64")
