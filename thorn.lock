@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "imports": {
+    "root:github.com/anomalyco/blood-private@commit:d548ad32300fa8bcb02e14bf73f99f78a307ce20": {
+      "commit": "d548ad32300fa8bcb02e14bf73f99f78a307ce20",
+      "tree": "b1f26c575a65c391e40cb800dc1f73203a14b8be8d7467f14444760d3458be6d",
+      "ref": "d548ad32300fa8bcb02e14bf73f99f78a307ce20"
+    }
+  },
+  "packages": {
+    "root:cxxruntime": {
+      "recipe": "default.js",
+      "bundle": "eb8724cee3197561441191760ae96b8ecd5661bf06262dd7bc901b3e4c7d9627",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "12.2.0"
+    },
+    "root:libc": {
+      "recipe": "default.js",
+      "bundle": "54c1ab6106b6d09f69e7214fdc6fc45b0e9ca15f537833ecf30ad8a10afdc7de",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "2.36"
+    },
+    "root:gcc-bootstrap": {
+      "recipe": "default.js",
+      "bundle": "c49b433174910de26ace07a651f63a09b8e2948f5d4182569e48891e56edf0a8",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "12.2.0"
+    },
+    "root:coreutils-bin": {
+      "recipe": "default.js",
+      "bundle": "305a18ba64ff7f31d8bf687fb1dfa2aaa038642772152b1189ff9449d419fa9c",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "9.1"
+    },
+    "root:make": {
+      "recipe": "default.js",
+      "bundle": "54fe631bd43ab175550c6352d349529db88c3e6affe671f7e80a384ac8eb6fdb",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "4.3"
+    },
+    "root:m4": {
+      "recipe": "default.js",
+      "bundle": "64dc8a162dba5dc763a0f8414afaa98cfe51a5a1ac8da2bc9074126feed998df",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "1.4.19"
+    },
+    "root:gmp": {
+      "recipe": "default.js",
+      "bundle": "48339a4e016ad5a35ff70d3aa351d01aaf60ff199d6ac57bcf3e3c887b6d28bc",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "6.2.1"
+    },
+    "root:zstd": {
+      "recipe": "default.js",
+      "bundle": "1feab01d2d7bc720cf0744999cf1e8dc3144c209ea2ce6de75b6664f446bcd51",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "1.5.4"
+    },
+    "root:zlib": {
+      "recipe": "default.js",
+      "bundle": "b46d98253854e458fa408e3914e709873f57d26447551500c28d3c7a6830eebe",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "1.2.13"
+    },
+    "root:gcc": {
+      "recipe": "default.js",
+      "bundle": "4870d3843c8a4a1128081d6f6e6e44dd3f05bd3e135b84662b6c95971d9965b3",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "12.2.0"
+    },
+    "root:ffi": {
+      "recipe": "default.js",
+      "bundle": "d449d816641028d90366dd3758019377a51818bfda49d01c0b5785dee5780c79",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "3.4.4"
+    },
+    "b1f26c575a65c391e40cb800dc1f73203a14b8be8d7467f14444760d3458be6d:clang-bootstrap": {
+      "recipe": "default.js",
+      "bundle": "b46a8fe7aecb44bd0d6f4f13052ede82b91f02997002aa063160821cb5b4557d",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "19.1.7"
+    },
+    "b1f26c575a65c391e40cb800dc1f73203a14b8be8d7467f14444760d3458be6d:tar": {
+      "recipe": "default.js",
+      "bundle": "3ce61fabc3abc13c8e7ac1cc80a6f5e60504f3aa8ea5d4871e04612a87d0fc19",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "1.34"
+    },
+    "b1f26c575a65c391e40cb800dc1f73203a14b8be8d7467f14444760d3458be6d:libc": {
+      "recipe": "default.js",
+      "bundle": "54c1ab6106b6d09f69e7214fdc6fc45b0e9ca15f537833ecf30ad8a10afdc7de",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "2.36"
+    },
+    "root:blood@0.0.4": {
+      "repository": "github.com/anomalyco/blood-private@commit:d548ad32300fa8bcb02e14bf73f99f78a307ce20",
+      "version": "0.0.4"
+    },
+    "root:clang-bootstrap@19.1.7": {
+      "recipe": "default.js",
+      "bundle": "b46a8fe7aecb44bd0d6f4f13052ede82b91f02997002aa063160821cb5b4557d",
+      "revision": "b4f1be0d95437bbd5e9a6d6acd1bb84626f02c59",
+      "version": "19.1.7"
+    }
+  }
+}

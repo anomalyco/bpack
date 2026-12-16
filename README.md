@@ -7,6 +7,18 @@ It executes `RUN` with Linux namespaces, using programs **inside the stage**.
 This is an experimental replacement for a subset of `docker build`. The
 result is an OCI layout or tar archive, not a tag in a Docker daemon.
 
+## Install with Thorn
+
+On Linux x86-64, [Thorn](https://github.com/anomalyco/thorn) builds bpack
+from source and installs the static binary. For now, sign in with `gh`
+using an account with read access to `anomalyco/blood-private`.
+
+```sh
+thorn registry update
+THORN_GITHUB_REPO=anomalyco/blood-private thorn install bpack
+bpack --help
+```
+
 ## Build a Dockerfile
 
 ```dockerfile
