@@ -1,6 +1,6 @@
 namespace assembly
 
-const BUILD_HELP: str = "usage: bpack build -t IMAGE [-f Dockerfile] [--platform linux/amd64|linux/arm64] [-o type=oci,dest=FILE] CONTEXT\nDefault: local OCI layout under BPACK_STORE or XDG_DATA_HOME/bpack/images. Use dest=- for an archive on stdout.\nOnly FROM scratch packaging is supported."
+const BUILD_HELP: str = "usage: bpack build [-t IMAGE] [-f Dockerfile] [--platform linux/amd64|linux/arm64] [--network none|default] [--pull] [--no-cache] [--build-arg KEY=VALUE] [--target STAGE] [-o type=oci,dest=FILE] CONTEXT\nDefault: local OCI layout under BPACK_STORE or XDG_DATA_HOME/bpack/images. Use dest=- for an archive on stdout.\nRUN uses Linux user and mount namespaces. --native limits builds to Blood scratch assembly."
 
 struct Build {
     context: str = ""
@@ -8,6 +8,12 @@ struct Build {
     tag: str = ""
     arch: str = "amd64"
     destination: str = ""
+    native: bool = false
+    target: str = ""
+    args: Vec<str> = []
+    nocache: bool = false
+    pull: bool = false
+    offline: bool = false
 }
 
 fn build_args(words: Vec<str>) -> Build needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
@@ -22,7 +28,9 @@ fn build_args(words: Vec<str>) -> Build needs { std.sys.Fs } fails { Invalid, st
             job.context = std.sys.Fs.resolve(token)?
             continue
         }
-        if token == "--native" { continue }
+        if token == "--native" { job.native = true; continue }
+        if token == "--no-cache" { job.nocache = true; continue }
+        if token == "--pull" { job.pull = true; continue }
         let flag = token.clone()
         let value = ""
         if token.contains("=") {
@@ -31,7 +39,7 @@ fn build_args(words: Vec<str>) -> Build needs { std.sys.Fs } fails { Invalid, st
             value = pair.after.clone()
         } else {
             if flag != "-t" && flag != "--tag" && flag != "-f" && flag != "--file" &&
-                flag != "-o" && flag != "--output" && flag != "--platform" {
+                flag != "--target" && flag != "--build-arg" && flag != "-o" && flag != "--output" && flag != "--platform" && flag != "--network" {
                 fail Invalid { why: "unsupported build flag: $flag" }
             }
             if i == words.len() { fail Invalid { why: "missing value for $flag" } }
@@ -50,12 +58,19 @@ fn build_args(words: Vec<str>) -> Build needs { std.sys.Fs } fails { Invalid, st
             output = true
             job.destination = std.text.strip_prefix(value, "type=oci,dest=") ?? fail Invalid { why: "expected type=oci,dest=FILE" }
             if job.destination == "" || job.destination.contains(",") { fail Invalid { why: "invalid OCI destination" } }
+        } else if flag == "--network" {
+            if value != "none" && value != "default" { fail Invalid { why: "expected --network none or default" } }
+            job.offline = value == "none"
+        } else if flag == "--target" { job.target = value.clone() }
+        else if flag == "--build-arg" {
+            if !value.contains("=") { fail Invalid { why: "expected --build-arg KEY=VALUE" } }
+            job.args.push(value.clone())
         } else if flag == "--platform" {
             job.arch = std.text.strip_prefix(value, "linux/") ?? fail Invalid { why: "expected a Linux platform" }
             if job.arch != "amd64" && job.arch != "arm64" { fail Invalid { why: "expected linux/amd64 or linux/arm64" } }
         } else { fail Invalid { why: "unsupported build flag: $flag" } }
     }
-    if job.context == "" || job.tag == "" { fail Invalid { why: BUILD_HELP } }
+    if job.context == "" { fail Invalid { why: BUILD_HELP } }
     if !(std.sys.Fs.stat(job.context)?.kind is .Dir) { fail Invalid { why: "expected a local context directory" } }
     if job.file == "" { job.file = std.path.join(job.context, "Dockerfile") }
     if !(std.sys.Fs.stat(job.file)?.kind is .File) { fail Invalid { why: "expected a regular Dockerfile" } }
@@ -64,7 +79,7 @@ fn build_args(words: Vec<str>) -> Build needs { std.sys.Fs } fails { Invalid, st
 
 /// The local image is an OCI layout, one per normalized tag. Keep this outside
 /// the input context so COPY . never captures the builder's own output.
-fn local_layout(job: Build) -> str needs { std.sys.Env, std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn store_root() -> str needs { std.sys.Env } fails { Invalid } {
     let base = std.sys.Env.var("BPACK_STORE") ?? ""
     if base == "" {
         let data = std.sys.Env.var("XDG_DATA_HOME") ?? ""
@@ -74,18 +89,34 @@ fn local_layout(job: Build) -> str needs { std.sys.Env, std.sys.Fs } fails { Inv
         }
         base = "$data/bpack/images"
     }
-    let path = std.sys.Fs.resolve(std.path.join(base, job.tag))?
+    base
+}
+
+fn local_layout(job: Build) -> str needs { std.sys.Env, std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let path = std.sys.Fs.resolve(std.path.join(store_root()?, job.tag))?
     if path == job.context || path.starts_with("${job.context}/") || job.context == "/" {
         fail Invalid { why: "set BPACK_STORE outside the build context" }
     }
     path
 }
 
-fn build_image(words: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, LinuxAttrs }
+fn build_image(words: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc, LinuxAttrs, LinuxBuild }
     fails { Invalid, std.sys.IoError }
 {
     let job = build_args(words)?
-    let opts = recipe(job)?
+    if job.tag == "" || job.offline || job.target != "" || job.args.len() > 0 || job.pull || job.nocache {
+        if job.native { fail Invalid { why: "advanced build flags are unavailable with --native" } }
+        execute_plan(job)?
+        return
+    }
+    let opts = try { recipe(job)? } catch {
+        Invalid { why } => {
+            if job.native { fail Invalid { why: why.clone() } }
+            execute_plan(job)?
+            return
+        },
+        std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+    }
     if job.destination == "" {
         let dir = local_layout(job)?
         let layer = pack(opts)?

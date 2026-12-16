@@ -218,8 +218,8 @@ with tempfile.TemporaryDirectory() as tmp:
     local(error=2)
     assert not (context / "store").exists()
     env["BPACK_STORE"] = str(root / "store")
-    for flag in ("--push", "--pull", "--target", "--build-arg"):
+    for flag in ("--push", "--target", "--build-arg"):
         local(flag, error=2)
-    spec.write_text("FROM scratch\nCOPY server /server\nRUN echo unsupported\n")
+    spec.write_text("FROM scratch\nCOPY server /server\nBADINSTRUCTION unsupported\n")
     local(error=2)
     assert not (root / "store").exists()

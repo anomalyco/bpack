@@ -1,0 +1,76 @@
+namespace assembly
+
+/// One in-process call. Both entry points are statically linked into bpack.
+pub extern service LinuxBuild {
+    fn execute(plan: std.ffi.CStr) -> i32 = "bpack_execute";
+    fn stage() -> i32 = "bpack_stage";
+}
+
+@derive(std.Json)
+struct Step { op: str, body: str, line: u64 }
+
+@derive(std.Json)
+struct Plan {
+    context: str
+    file: str
+    tag: str
+    arch: str
+    store: str
+    output: str
+    args: Vec<str>
+    target: str
+    pull: bool
+    nocache: bool
+    offline: bool
+    steps: Vec<Step>
+}
+
+fn instructions(contents: str) -> Vec<Step> fails { Invalid } {
+    let steps: Vec<Step> = []
+    let pending = ""
+    let line: u64 = 0
+    for raw in contents.split("\n") {
+        line += 1
+        let part = raw.trim()
+        if part == "" || part.starts_with("#") {
+            if part.starts_with("#") && std.text.ascii_lower_str(part).contains("escape=") {
+                fail Invalid { why: "alternate Dockerfile escapes are unsupported" }
+            }
+            continue
+        }
+        if part.ends_with("\\") {
+            pending.push(std.text.strip_suffix(part, "\\") ?? "")
+            pending.push(" ")
+            continue
+        }
+        pending.push(part)
+        let words = pending.split_whitespace()
+        if words.len() < 2 { fail Invalid { why: "line $line: missing instruction arguments" } }
+        let tail = std.text.strip_prefix(pending, words[0]) ?? fail Invalid { why: "invalid instruction" }
+        let op = std.text.ascii_lower_str(words[0])
+        let supported: Vec<str> = ["from", "arg", "run", "copy", "workdir", "env", "label",
+            "cmd", "entrypoint", "shell", "user", "stopsignal", "volume", "expose"]
+        if !supported.contains(op) { fail Invalid { why: "line $line: unsupported instruction $op" } }
+        steps.push(Step { op: move op, body: tail.trim(), line })
+        pending = ""
+    }
+    if pending != "" { fail Invalid { why: "unfinished Dockerfile continuation" } }
+    steps
+}
+
+fn execute_plan(job: Build) needs { std.sys.Fs, std.sys.Env, LinuxBuild }
+    fails { Invalid, std.sys.IoError }
+{
+    let contents = std.sys.Fs.read_text(job.file) ?? fail Invalid { why: "expected UTF-8 Dockerfile" }
+    let plan = Plan {
+        context: job.context.clone(), file: job.file.clone(), tag: job.tag.clone(), arch: job.arch.clone(),
+        store: store_root()?, output: job.destination.clone(), target: job.target.clone(),
+        args: job.args.clone(), pull: job.pull, nocache: job.nocache, offline: job.offline, steps: instructions(contents)?,
+    }
+    let data = std.json.encode(plan)
+    let status = provide { std.mem.Arena } {
+        let request = std.ffi.CStr.from_str(data) ?? fail Invalid { why: "invalid build request" }
+        LinuxBuild.execute(request)
+    }
+    if status != 0 { fail Invalid { why: "build failed" } }
+}

@@ -3,6 +3,6 @@ Package {
     version: "0.1.0"
     src: "."
     entry: "assembly.main"
-    ffi: .Some { value: Ffi { symbols: ["llistxattr", "lgetxattr"] } }
+    ffi: .Some { value: Ffi { symbols: ["llistxattr", "lgetxattr", "bpack_execute", "bpack_stage"] } }
     deps: []
 }

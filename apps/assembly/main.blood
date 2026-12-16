@@ -106,9 +106,10 @@ fn parse(words: Vec<str>) -> Options fails { Invalid } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemProcess, std.os.Libc, LinuxAttrs } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemProcess, std.os.Libc, LinuxAttrs, LinuxBuild } {
         std.sys.Process.ignore_sigpipe()
         let words = std.os.args()
+        if words.len() == 1 && words[0] == "__stage" { return LinuxBuild.stage().to_u8() }
         if words.len() == 1 && words[0] == "--help" {
             std.sys.Stdio.eprintln("$BUILD_HELP\n$USAGE")
             return 0
