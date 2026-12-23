@@ -1,0 +1,86 @@
+namespace bpack
+
+fn list_names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries = std.sys.Fs.list(dir)?
+    let names: Vec<str> = [e.name.clone() for e in entries]
+    names.sort()
+    names
+}
+
+@derive(Copy)
+struct CopyMode {
+    owner: oci.Owner = oci.Owner { uid: 0, gid: 0 }
+    mode: Option<u32> = .None
+}
+
+fn emit_path(mut tree: Tree, source: str, dst: str, st: std.sys.Stat, attrs: CopyMode)
+    needs { std.sys.Fs, LinuxAttrs } fails { oci.Invalid, std.sys.IoError }
+{
+    let leaf = std.path.file_name(dst) ?? fail oci.Invalid { why: "invalid destination" }
+    oci.check_name(leaf)?
+    let h = oci.Entry { path: dst.clone(), uid: attrs.owner.uid, gid: attrs.owner.gid,
+        mode: attrs.mode ?? (st.mode & 4095).to_u32() }
+    match st.kind {
+        .Dir => { h.kind = .Directory; h.path.push("/") },
+        .Symlink => { h.kind = .Symlink; h.link = std.sys.Fs.read_link(source)? },
+        .File => {
+            let key = Inode { dev: st.dev, ino: st.inode, uid: h.uid, gid: h.gid }
+            if st.inode != 0 && tree.links.get_cloned(key) is .Some(first) {
+                h.kind = .Hardlink
+                h.link = first.clone()
+            } else {
+                if st.inode != 0 { tree.links.insert(key, dst.clone()) }
+                h.size = st.len
+            }
+        },
+        .Other => fail oci.Invalid { why: "unsupported special file: $source" },
+    }
+    let meta = attributes(source, mut tree.names, mut tree.value)?
+    oci.header(mut tree.data, h, meta)?
+    if h.kind is .Regular {
+        let data = std.sys.Fs.read(source)?
+        if data.len() != st.len { fail oci.Invalid { why: "source changed: $source" } }
+        tree.data.push_bytes(data.view_of())
+        oci.pad(mut tree.data)
+    }
+}
+
+fn below(root: str, name: str) -> str needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    let path = std.path.join(root, name)
+    if std.sys.Fs.resolve(path)? != std.path.normalize(path) {
+        fail oci.Invalid { why: "symlink traversal in $name" }
+    }
+    path
+}
+
+/// Cache only the node kind needed by COPY or WORKDIR, indexed by the
+/// complete ordered list of diff IDs. A hit avoids unpacking the entire base.
+fn path_kind(ws: Workspace, mut s: Stage, name: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { oci.Invalid, std.sys.IoError } {
+    if name == "/" { return "dir" }
+    if s.layers.len() == 0 { return "absent" }
+    let key = sha("${ancestry(s)}\n$name")
+    let path = "${ws.cache}/paths/$key"
+    if s.dir == "" && std.sys.Fs.exists(path)? {
+        let hit = std.sys.Fs.read_text(path) ?? ""
+        if hit == "dir" || hit == "file" || hit == "absent" { return hit }
+    }
+    materialize(ws, mut s)?
+    let target = below(s.dir, oci.image_path(name)?)?
+    let kind = if !std.sys.Fs.exists(target)? { "absent" }
+        else if std.sys.Fs.stat(target)?.kind is .Dir { "dir" } else { "file" }
+    std.sys.Fs.write(path, std.bytes.of_str(kind))?
+    kind
+}
+
+fn set_dir(ws: Workspace, mut s: Stage, body: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { oci.Invalid, std.sys.IoError } {
+    let args = words_of(body, variable_map(stage_env(s)?))?
+    let dir = std.path.normalize(std.path.join(workdir(s), std.text.join(args, " ")))
+    let kind = path_kind(ws, mut s, dir)?
+    if kind == "file" { fail oci.Invalid { why: "$dir is not a directory" } }
+    if kind == "absent" {
+        let data: Vec<u8> = []
+        oci.header(mut data, oci.Entry { path: "${oci.image_path(dir)?}/", kind: .Directory, mode: 493 }, [])?
+        add_layer(ws, mut s, move data)?
+    }
+    s.config.insert("WorkingDir", std.json.encode(dir))
+}

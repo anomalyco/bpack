@@ -1,0 +1,11 @@
+Package {
+    name: "bpack_cli"
+    version: "0.1.0"
+    src: "."
+    entry: "bpack_cli.main"
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "bpack", allow_ffi: true, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "oci" }
+    ]
+}

@@ -1,0 +1,37 @@
+namespace oci
+
+pub const INDEX_TYPE: str = "application/vnd.oci.image.index.v1+json"
+
+/// A single platform's manifest, not its config or a tagged layout index.
+pub struct PlatformManifest {
+    os: str = "linux"
+    arch: str
+    variant: str = ""
+    manifest: str
+}
+
+/// Build a stable index independent of the order that platforms finished in.
+pub fn index(images: Vec<PlatformManifest>) -> str fails { Invalid } {
+    if images.len() == 0 { fail Invalid { why: "empty platform index" } }
+    let entries: Map<str, str> = Map.new()
+    for image in images {
+        let key = "${image.os}/${image.arch}"
+        let extra = ""
+        if image.variant != "" {
+            key.push("/${image.variant}")
+            extra.push(",\"variant\":${std.json.encode(image.variant)}")
+        }
+        if image.os == "" || image.arch == "" || image.os.contains("/") || image.arch.contains("/") || image.variant.contains("/") {
+            fail Invalid { why: "invalid platform: $key" }
+        }
+        if entries.contains(key) { fail Invalid { why: "duplicate platform: $key" } }
+        let platform = "{\"os\":${std.json.encode(image.os)},\"architecture\":${std.json.encode(image.arch)}$extra}"
+        let id = digest(image.manifest)
+        entries.insert(key, "{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:$id\",\"size\":${image.manifest.len()},\"platform\":$platform}")
+    }
+    let keys = entries.keys()
+    keys.sort()
+    let rows: Vec<str> = []
+    for key in keys { rows.push(entries.get(key) ?? fail Invalid { why: "missing platform: $key" }) }
+    "{\"schemaVersion\":2,\"mediaType\":\"$INDEX_TYPE\",\"manifests\":[${std.text.join(rows, ",")}]}"
+}

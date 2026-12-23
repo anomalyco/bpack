@@ -1,0 +1,39 @@
+namespace bpack
+
+fn temp_root(base: str) -> str needs { std.os.Libc } fails { std.sys.IoError } {
+    try { std.os.temp_dir(base, "bpack")? } catch {
+        std.os.Errno { code } => fail std.sys.io_of(code, base),
+    }
+}
+
+/// After verifying an installed file, remember its inode and ctime. A new
+/// file, in-place edit or changed metadata requires verification again.
+fn fingerprint(path: str, d: Blob) -> str needs { std.os.Libc } {
+    let st = std.os.lstat(path) ?? return ""
+    let mode = std.sys.stat_mode(st)
+    if (mode & 0xf000) != 0x8000 || std.sys.stat_size(st) != d.size.to_i64() { return "" }
+    let t = std.sys.stat_ctime(st)
+    "${d.id}:${std.sys.stat_dev(st)}:${std.sys.stat_ino(st)}:${t.sec}:${t.nsec}"
+}
+
+fn install_blob(ws: Workspace, src: str, dst: str, d: Blob) needs { std.sys.Fs, std.os.Libc } fails { oci.Invalid, std.sys.IoError } {
+    let proof = "${ws.cache}/verified/${sha(dst)}"
+    let key = fingerprint(dst, d)
+    if key != "" && (std.sys.Fs.read_text(proof) ?? "") == key { return }
+    if d.size >= 1048576 {
+        // Let copy_file_range share extents on supporting filesystems. Verify
+        // the staged copy before publishing; the output must not alias the cache.
+        let parent = std.path.parent(dst) ?? fail oci.Invalid { why: "missing blob directory" }
+        let temp = temp_root(parent)?
+        defer { let _ = try std.sys.Fs.remove_tree(temp) }
+        let path = "$temp/blob"
+        let _ = std.sys.Fs.copy_file_with(src, path, std.sys.CopyOptions {})?
+        let _ = verified(path, d)?
+        std.sys.Fs.rename(path, dst)?
+    } else {
+        let bytes = verified(src, d)?
+        put(dst, bytes)?
+    }
+    let after = fingerprint(dst, d)
+    if after != "" { std.sys.Fs.write(proof, std.bytes.of_str(after))? }
+}

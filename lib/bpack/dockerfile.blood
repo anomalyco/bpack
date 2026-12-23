@@ -1,0 +1,88 @@
+namespace bpack
+
+fn literal(word: str) -> bool {
+    !word.contains("$$") && !word.contains("\\") && !word.contains("\"") &&
+        !word.contains("'") && !word.contains("`")
+}
+
+fn copy_step(mut opts: oci.Options, context: str, words: Vec<str>)
+    needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError }
+{
+    if words.len() != 3 || words[1].starts_with("--") || words[1].starts_with("<<") || !literal(words[1]) || !literal(words[2]) {
+        fail oci.Invalid { why: "complex COPY" }
+    }
+    let source = words[1]
+    if source.contains("*") || source.contains("?") || source.contains("[") || source.contains(":/") {
+        fail oci.Invalid { why: "COPY pattern" }
+    }
+    if source.starts_with("/") || source.split("/").contains("..") {
+        fail oci.Invalid { why: "context-relative COPY required" }
+    }
+    let path = std.path.join(context, source)
+    let resolved = std.sys.Fs.resolve(path)?
+    if resolved != std.path.normalize(path) || (resolved != context && !resolved.starts_with("$context/")) {
+        fail oci.Invalid { why: "COPY source crosses a symlink or context boundary" }
+    }
+    let st = std.sys.Fs.stat(resolved)?
+    let dst = std.path.normalize(std.path.join(opts.cwd, words[2]))
+    if !(st.kind is .Dir) && (words[2].ends_with("/") || words[2] == "." || dst == "/") {
+        let leaf = std.path.file_name(resolved) ?? fail oci.Invalid { why: "missing source filename" }
+        dst = std.path.join(dst, leaf)
+    }
+    if dst.contains(":/") { fail oci.Invalid { why: "ambiguous COPY" } }
+    let target = std.text.strip_prefix(dst, "/") ?? fail oci.Invalid { why: "expected absolute image path: $dst" }
+    opts.copies.push(std.text.Pair { before: move resolved, after: move target })
+}
+
+fn recipe(job: Build) -> oci.Options needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    let root = job.context
+    // The scratch packer copies whole trees; only the plan applies filters.
+    if ignore_file(job)? != "" { fail oci.Invalid { why: "ignore files require the build plan" } }
+    let contents = std.sys.Fs.read_text(job.file) ?? fail oci.Invalid { why: "cannot read ${job.file} as UTF-8" }
+    let opts = oci.Options { tag: job.tag.clone(), arch: job.arch.clone() }
+    let base = false
+    for raw in contents.split("\n") {
+        let line = raw.trim()
+        if line == "" { continue }
+        if line.starts_with("#") {
+            if line.contains("=") { fail oci.Invalid { why: "Dockerfile directive" } }
+            continue
+        }
+        let words = line.split_whitespace()
+        if words.len() < 2 || line.ends_with("\\") { fail oci.Invalid { why: "multiline or incomplete instruction" } }
+        let op = std.text.ascii_lower_str(words[0])
+        if !base {
+            if op != "from" || words.len() != 2 || words[1] != "scratch" {
+                fail oci.Invalid { why: "expected FROM scratch; other base images are unsupported" }
+            }
+            base = true
+        } else if op == "copy" {
+            copy_step(mut opts, root, words)?
+        } else if op == "cmd" || op == "entrypoint" {
+            let tail = std.text.strip_prefix(line, words[0]) ?? fail oci.Invalid { why: "invalid command" }
+            let values = std.json.decode<Vec<str>>(tail.trim()) ?? fail oci.Invalid { why: "shell form command" }
+            if op == "cmd" { opts.args = move values } else { opts.entry = move values }
+        } else if op == "env" && literal(line) {
+            for i in 1..words.len() {
+                if !words[i].contains("=") { fail oci.Invalid { why: "legacy ENV" } }
+                oci.environment(mut opts.env, words[i])?
+            }
+        } else if words.len() == 2 && literal(words[1]) {
+            if op == "workdir" && opts.cwd == "/" {
+                opts.cwd = std.path.normalize(std.path.join(opts.cwd, words[1]))
+            } else if op == "user" {
+                opts.user = words[1].clone()
+            } else if op == "stopsignal" {
+                opts.signal = words[1].clone()
+            } else if op == "expose" && opts.port == "" && !words[1].contains("/") && !words[1].contains("-") {
+                let port = oci.number(words[1], 65535)?
+                if port == 0 { fail oci.Invalid { why: "port zero" } }
+                opts.port = "$port/tcp"
+            } else { fail oci.Invalid { why: "unsupported Dockerfile instruction: ${words[0]}" } }
+        } else { fail oci.Invalid { why: "unsupported Dockerfile instruction: ${words[0]}" } }
+    }
+    if !base || opts.copies.len() == 0 { fail oci.Invalid { why: "no scratch COPY" } }
+    if opts.user != "" && opts.cwd != "/" { fail oci.Invalid { why: "WORKDIR ownership" } }
+    oci.validate(opts)?
+    opts
+}

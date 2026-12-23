@@ -1,0 +1,111 @@
+namespace bpack
+
+pub struct Build {
+    store: str = ""
+    ignorefile: str = ""
+    authfile: str = ""
+    labels: Vec<str> = []
+    context: str = ""
+    file: str = ""
+    tag: str = ""
+    arch: str = "amd64"
+    destination: str = ""
+    native: bool = false
+    target: str = ""
+    args: Vec<str> = []
+    nocache: bool = false
+    pull: bool = false
+    offline: bool = false
+}
+
+/// The local config ID is distinct from the digest of the manifest.
+pub struct Receipt { config: str, manifest: str, location: str }
+
+pub fn image_name(value: str) -> str fails { oci.Invalid } {
+    let leaf = std.path.file_name(value) ?? fail oci.Invalid { why: "invalid image name" }
+    if leaf.contains(":") { oci.full_name(value)? } else { oci.full_name("$value:latest")? }
+}
+
+fn prepare_build(mut job: Build) needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    if job.context == "" { fail oci.Invalid { why: "missing build context" } }
+    job.context = std.sys.Fs.resolve(job.context)?
+    if !(std.sys.Fs.stat(job.context)?.kind is .Dir) { fail oci.Invalid { why: "expected a local context directory" } }
+    if job.arch != "amd64" && job.arch != "arm64" { fail oci.Invalid { why: "expected linux/amd64 or linux/arm64" } }
+    if job.tag != "" { job.tag = image_name(job.tag)? }
+    if job.file == "" {
+        let file = "${job.context}/Containerfile"
+        job.file = if std.sys.Fs.exists(file)? { move file } else { "${job.context}/Dockerfile" }
+    }
+    if !(std.sys.Fs.stat(job.file)?.kind is .File) { fail oci.Invalid { why: "expected a regular build file" } }
+    if job.authfile != "" {
+        let path = std.sys.Fs.resolve(job.authfile)?
+        if path == job.context || path.starts_with("${job.context}/") || job.context == "/" {
+            fail oci.Invalid { why: "keep the registry auth file outside the build context" }
+        }
+    }
+}
+
+fn check_store(job: Build) needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    if job.store == "" { fail oci.Invalid { why: "a store is required for local images and Dockerfile execution" } }
+    let store = std.sys.Fs.resolve(job.store)?
+    if store == job.context || store.starts_with("${job.context}/") || job.context == "/" {
+        fail oci.Invalid { why: "set the image store outside the build context" }
+    }
+}
+
+pub fn write_archive(opts: oci.Options) needs { std.sys.Fs, std.sys.Stdio, LinuxAttrs }
+    fails { oci.Invalid, std.sys.IoError }
+{
+    oci.validate(opts)?
+    let layer = pack(opts)?
+    assemble(opts, layer, oci.describe(opts, layer), "")?
+}
+
+pub fn build(move job: Build) -> Receipt needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { oci.Invalid, std.sys.IoError }
+{
+    prepare_build(mut job)?
+    if job.tag == "" || job.offline || job.target != "" || job.labels.len() > 0 || job.args.len() > 0 || job.pull || job.nocache {
+        if job.native { fail oci.Invalid { why: "advanced build flags are unavailable with --native" } }
+        check_store(job)?
+        return worker(job)?
+    }
+    let opts = try { recipe(job)? } catch {
+        oci.Invalid { why } => {
+            if job.native { fail oci.Invalid { why: why.clone() } }
+            check_store(job)?
+            return worker(job)?
+        },
+        std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+    }
+    if job.destination == "" { check_store(job)? }
+    if job.destination != "" && job.destination != "-" && std.sys.Fs.exists(job.destination)? {
+        let path = std.sys.Fs.resolve(job.destination)?
+        if path.starts_with("${job.context}/") || job.context == "/" {
+            fail oci.Invalid { why: "existing output inside build context; choose a destination outside it" }
+        }
+    }
+    let layer = pack(opts)?
+    let image = oci.describe(opts, layer)
+    let receipt = Receipt { config: "sha256:${image.cid}", manifest: "sha256:${image.mid}", location: job.destination.clone() }
+    if job.destination == "" {
+        std.sys.Fs.make_dir_all(job.store)?
+        let lock = store_lock(job.store, .Shared)?
+        defer std.os.close_quiet(move lock)
+        receipt.location = std.sys.Fs.resolve(std.path.join(job.store, job.tag))?
+        store_image(opts, layer, image, receipt.location)?
+        return receipt
+    }
+    if job.destination == "-" {
+        assemble(opts, layer, image, "")?
+        return receipt
+    }
+    let parent = std.path.parent(job.destination) ?? "."
+    let base = std.sys.Fs.resolve(if parent == "" { "." } else { parent.clone() })?
+    let scratch = temp_root(base)?
+    defer { let _ = try std.sys.Fs.remove_tree(scratch) }
+    let path = "$scratch/image.tar"
+    assemble(opts, layer, image, path)?
+    std.sys.Fs.rename(path, job.destination)?
+    receipt
+}

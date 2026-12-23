@@ -1,0 +1,50 @@
+namespace bpack
+
+test "typed build isolates the worker and returns the published OCI digests" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc, LinuxAttrs, LinuxBuild, std.sys.Net.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Poll.Live, std.sys.TlsRoots.Live, DNS, RegistryDNS } {
+        let temp = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(temp) }
+        let context = temp_root(temp)?
+        let store = temp_root(temp)?
+        let tag = "docker.io/library/worker:test"
+        std.sys.Fs.write("$context/Dockerfile", std.bytes.of_str("FROM scratch AS final\nARG MESSAGE\nLABEL message=$$MESSAGE\nCOPY payload /payload\n"))?
+        std.sys.Fs.write("$context/payload", std.bytes.of_str("local"))?
+        let job = Build { context: context.clone(), store: store.clone(), tag: tag.clone(), target: "final", args: ["MESSAGE=hello"] }
+
+        let mounts = std.sys.Fs.read_link("/proc/self/ns/mnt")?
+        // Leave a caller-owned exit pending while the build waits for its worker.
+        let child = LinuxBuild.fork()?
+        if child == 0 { LinuxBuild.quit(37) }
+        let receipt = try { bpack.build(move job)? } catch {
+            oci.Invalid { why } => { let _ = try reap(child); fail oci.Invalid { why } },
+            std.sys.IoError { path, kind } => { let _ = try reap(child); fail std.sys.IoError { path, kind } },
+        }
+        assert reap(child)? == 37
+        assert std.sys.Fs.read_link("/proc/self/ns/mnt")? == mounts
+        let dir = std.sys.Fs.resolve("$store/$tag")?
+        assert receipt.location == dir
+        let index = json(std.sys.Fs.read_text("$dir/index.json")?)?
+        let mid = blob_info(field(index, "manifests")?.at(0)?)?.id
+        let manifest = std.sys.Fs.read_text(blob_path(dir, mid))?
+        assert sha(manifest) == mid && receipt.manifest == "sha256:$mid"
+        let cid = blob_info(field(json(manifest)?, "config")?)?.id
+        let config = std.sys.Fs.read_text(blob_path(dir, cid))?
+        assert sha(config) == cid && receipt.config == "sha256:$cid"
+        let labels = field(field(json(config)?, "config")?, "Labels")?
+        assert string_field(labels, "message")? == "hello"
+
+        let missing = "$context/missing.ignore"
+        let io = Build { context: context.clone(), store: store.clone(), ignorefile: missing.clone() }
+        assert try { let _ = bpack.build(move io)?; false } catch {
+            std.sys.IoError { path, kind } => path == missing && kind is .NotFound,
+            oci.Invalid { why } => fail oci.Invalid { why },
+        }
+
+        let bad = Build { context: context.clone(), store: store.clone(), target: "missing" }
+        assert try { let _ = bpack.build(move bad)?; false } catch {
+            oci.Invalid { why } => why == "unknown target: missing",
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+        }
+        assert std.sys.Fs.read_link("/proc/self/ns/mnt")? == mounts
+    }
+}

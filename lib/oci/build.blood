@@ -1,0 +1,87 @@
+namespace oci
+
+/// A regular file at an absolute image path. Mode defaults to 0644.
+pub struct File {
+    path: str
+    data: Vec<u8>
+    mode: u32 = 420
+}
+
+pub struct Bundle { image: Image, layer: Vec<u8>, archive: Vec<u8> }
+
+pub struct Paths {
+    dirs: Set<str> = Set.new()
+    leaves: Set<str> = Set.new()
+    applied: u64 = 0
+}
+
+pub fn ownership(mut tree: Paths, opts: Options, dst: str) -> Owner {
+    if opts.owners.get_view(dst) is .Some(owner) {
+        tree.applied += 1
+        return Owner { uid: owner.uid, gid: owner.gid }
+    }
+    Owner { uid: 0, gid: 0 }
+}
+
+/// Create destination parents and WORKDIR components once, never through image links.
+pub fn parents(mut data: Vec<u8>, mut tree: Paths, opts: Options, dst: str, include_leaf: bool) fails { Invalid } {
+    if dst == "" { return }
+    let parts = dst.split("/")
+    let path = ""
+    for i in 0..parts.len() {
+        if !include_leaf && i + 1 == parts.len() { break }
+        if i != 0 { path.push("/") }
+        path.push(parts[i])
+        if tree.leaves.contains(path) { fail Invalid { why: "not a directory: /$path" } }
+        if tree.dirs.insert(path.clone()) {
+            let owner = ownership(mut tree, opts, path)
+            let h = Entry { path: "$path/", kind: .Directory, mode: 493 }
+            h.uid = owner.uid
+            h.gid = owner.gid
+            header(mut data, h, [])?
+        }
+    }
+}
+
+/// Emit files in input order, including implicit directories and WORKDIR.
+/// Owner overrides use relative paths, as returned by image_path.
+pub fn pack(opts: Options, files: Vec<File>) -> Vec<u8> fails { Invalid } {
+    validate(opts)?
+    if opts.copies.len() != 0 { fail Invalid { why: "supply files instead of filesystem copies" } }
+    let tree = Paths {}
+    let data: Vec<u8> = []
+    for file in files {
+        let dst = image_path(file.path)?
+        if dst == "" { fail Invalid { why: "only a directory can map to /" } }
+        if file.mode > 4095 { fail Invalid { why: "invalid mode: ${file.mode}" } }
+        parents(mut data, mut tree, opts, dst, false)?
+        if tree.dirs.contains(dst) || !tree.leaves.insert(dst.clone()) {
+            fail Invalid { why: "duplicate image path: ${file.path}" }
+        }
+        let owner = ownership(mut tree, opts, dst)
+        let h = Entry { path: dst, mode: file.mode, uid: owner.uid, gid: owner.gid, size: file.data.len() }
+        header(mut data, h, [])?
+        data.push_bytes(file.data.view_of())
+        pad(mut data)
+    }
+    parents(mut data, mut tree, opts, image_path(opts.cwd)?, true)?
+    if tree.applied != opts.owners.len() { fail Invalid { why: "owner override names an absent path" } }
+    finish_tar(mut data)
+    data
+}
+
+pub fn archive(opts: Options, layer: Vec<u8>, image: Image) -> Vec<u8> fails { Invalid } {
+    let out = archive_header(opts, layer, image)?
+    out.push_bytes(layer.view_of())
+    finish_tar(mut out)
+    out
+}
+
+/// Build a single uncompressed layer and both OCI and Docker indices.
+/// Use full_name for a Docker-normalized tag.
+pub fn build(opts: Options, files: Vec<File>) -> Bundle fails { Invalid } {
+    let layer = pack(opts, files)?
+    let image = describe(opts, layer)
+    let archive = archive(opts, layer, image)?
+    Bundle { image, layer, archive }
+}

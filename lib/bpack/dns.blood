@@ -1,0 +1,50 @@
+namespace bpack
+
+/// Ask the static libc resolver directly. getaddrinfo on glibc can load
+/// host NSS modules, which are not part of the standalone executable.
+@derive(Copy)
+@repr(C)
+struct Answer { bytes: [u8; 8192] }
+pub shareable extern service DNS {
+    fn query(host: std.ffi.CStr, class: i32, kind: i32, mut reply: Answer, cap: i32) -> i32 = "res_query";
+}
+
+fn skip_dns_name(data: [u8], start: u64) -> u64 {
+    let i = start
+    while i < data.len() {
+        let size = data[i].to_u64()
+        if size == 0 { return i + 1 }
+        if size >= 192 { return i + 2 }
+        if size > 63 { return data.len() }
+        i += size + 1
+    }
+    i
+}
+
+layer RegistryDNS: http.HostLookup needs { DNS } {
+    fn resolve(host: str) -> Vec<str> fails { http.FetchError } {
+        if http.parse_ip(host) is .Some { return [host.clone()] }
+        let answer = Answer { bytes: [0; 8192] }
+        let count = provide { std.mem.Arena } {
+            let name = std.ffi.CStr.from_str(host) ?? fail http.FetchError.NoAddress { host: host.clone() }
+            DNS.query(name, 1, 1, mut answer, 8192)
+        }
+        if count < 12 || count > 8192 { fail http.FetchError.NoAddress { host: host.clone() } }
+        let data = answer.bytes[0..count.to_u64()]
+        let ips: Vec<str> = []
+        let i = skip_dns_name(data, 12) + 4
+        let total = data[6].to_u64() * 256 + data[7].to_u64()
+        for _ in 0..total {
+            i = skip_dns_name(data, i)
+            if i + 10 > data.len() { break }
+            let len = data[i + 8].to_u64() * 256 + data[i + 9].to_u64()
+            if i + 10 + len > data.len() { break }
+            if len == 4 && data[i] == 0 && data[i+1] == 1 && data[i+2] == 0 && data[i+3] == 1 {
+                ips.push("${data[i+10]}.${data[i+11]}.${data[i+12]}.${data[i+13]}")
+            }
+            i += 10 + len
+        }
+        if ips.len() == 0 { fail http.FetchError.NoAddress { host: host.clone() } }
+        ips
+    }
+}

@@ -1,0 +1,77 @@
+namespace oci
+
+pub struct Invalid { why: str }
+
+pub struct Options {
+    tag: str = ""
+    arch: str = "amd64"
+    env: Vec<str> = ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]
+    user: str = ""
+    signal: str = ""
+    volume: str = ""
+    port: str = ""
+    owners: Map<str, Owner> = Map.new()
+    cwd: str = "/"
+    entry: Vec<str> = []
+    args: Vec<str> = []
+    copies: Vec<std.text.Pair> = []
+}
+
+@derive(Copy, Eq)
+pub struct Owner { uid: u64, gid: u64 }
+
+pub fn number(s: str, limit: u64) -> u64 fails { Invalid } {
+    let n = std.text.parse_u64(s) ?? fail Invalid { why: "expected unsigned integer: $s" }
+    if n > limit { fail Invalid { why: "out of range: $s" } }
+    n
+}
+
+pub fn image_path(s: str) -> str fails { Invalid } {
+    let path = std.text.strip_prefix(s, "/") ?? fail Invalid { why: "expected absolute image path: $s" }
+    if path != "" {
+        for part in path.split("/") { check_name(part)? }
+    }
+    path
+}
+
+pub fn environment(mut env: Vec<str>, value: str) fails { Invalid } {
+    let pair = value.split_once("=") ?? fail Invalid { why: "expected KEY=VALUE" }
+    if pair.before == "" { fail Invalid { why: "empty environment name" } }
+    for i in 0..env.len() {
+        if env[i].starts_with("${pair.before}=") { env[i] = value.clone(); return }
+    }
+    env.push(value.clone())
+}
+
+pub fn check_name(name: str) fails { Invalid } {
+    for i in 0..name.len() {
+        if name.byte(i) == 0 { fail Invalid { why: "NUL in image path" } }
+    }
+    if name == "" || name == "." || name == ".." || name.starts_with(".wh.") {
+        fail Invalid { why: "invalid image path component: $name" }
+    }
+}
+
+/// Copy sources are opaque names. Destinations are relative to the image root;
+/// the empty destination denotes the root itself.
+pub fn validate(opts: Options) fails { Invalid } {
+    if opts.arch != "amd64" && opts.arch != "arm64" {
+        fail Invalid { why: "unsupported architecture: ${opts.arch}" }
+    }
+    let _ = image_path(opts.cwd)?
+    if opts.volume != "" { let _ = image_path(opts.volume)? }
+    for i in 0..opts.copies.len() {
+        let pair = opts.copies[i]
+        if pair.before == "" { fail Invalid { why: "empty source" } }
+        if pair.after != "" {
+            for part in pair.after.split("/") { check_name(part)? }
+        }
+        for j in 0..i {
+            let old = opts.copies[j]
+            if old.after == "" || pair.after == "" || pair.after == old.after ||
+                pair.after.starts_with("${old.after}/") || old.after.starts_with("${pair.after}/") {
+                fail Invalid { why: "overlapping destinations: ${pair.before}:/${pair.after}" }
+            }
+        }
+    }
+}

@@ -1,0 +1,85 @@
+namespace bpack
+
+/// Docker config.json / containers auth.json. Match only the requested
+/// registry, checking more specific repository paths before the host.
+fn registry_auth(path: str, host: str, repo: str) -> str needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    if path == "" { return "" }
+    let raw = std.sys.Fs.read(path)?
+    let auths = field(json(raw.view_of())?, "auths")?
+    if !(auths is .Object) { fail oci.Invalid { why: "expected registry auths object" } }
+    let keys: Vec<str> = ["https://$host/", "https://$host", host.clone()]
+    let prefix = host.clone()
+    for part in repo.split("/") {
+        prefix.push("/$part")
+        keys.push("https://$prefix")
+        keys.push(prefix.clone())
+    }
+    keys.reverse()
+    if host == "docker.io" {
+        keys.push("https://index.docker.io/v1/")
+        keys.push("index.docker.io")
+        keys.push("registry-1.docker.io")
+    }
+    for key in keys {
+        let entry = auths.get(key) ?? continue
+        let auth = string_field(entry, "auth")?
+        let decoded = std.buf.new<u8>()
+        let len = std.enc.base64_decode(auth, std.enc.Base64.Standard, mut decoded) ?? fail oci.Invalid { why: "bad registry auth encoding" }
+        for i in 0..len {
+            if decoded[i] == ':' { return "Basic $auth" }
+        }
+        fail oci.Invalid { why: "expected registry username:password" }
+    }
+    ""
+}
+
+fn challenge_value(challenge: str, key: str) -> str fails { oci.Invalid } {
+    let pair = challenge.split_once("$key=\"") ?? fail oci.Invalid { why: "registry omitted $key" }
+    let field = pair.after.split_once("\"") ?? fail oci.Invalid { why: "bad registry challenge" }
+    field.before.clone()
+}
+
+fn authorize(r: Registry, headers: http.ClientHeaders) -> str
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { oci.Invalid }
+{
+    for raw_challenge in headers.get_all("www-authenticate") {
+        let challenge = raw_challenge.trim()
+        let lower = std.text.ascii_lower_str(challenge)
+        if lower.starts_with("basic ") && r.basic != "" { return r.basic.clone() }
+        if !lower.starts_with("bearer ") { continue }
+        let realm = challenge_value(challenge, "realm")?
+        let origin = registry_url(r.endpoint)?
+        let issuer = registry_url(realm)?
+        let same = http.same_origin(origin, issuer)
+        let hub = r.endpoint == "https://registry-1.docker.io" && http.origin(issuer) == "https://auth.docker.io"
+        if !same && !(issuer.scheme is .Https) { fail oci.Invalid { why: "HTTPS token endpoint required" } }
+        let auth = ""
+        if r.basic != "" {
+            if !same && !hub { fail oci.Invalid { why: "untrusted registry token endpoint" } }
+            auth = r.basic.clone()
+        }
+        let service = challenge_value(challenge, "service") ?? ""
+        let sep = if realm.contains("?") { "&" } else { "?" }
+        let url = "$realm${sep}service="
+        std.url.encode_component(mut url, service)
+        url.push("&scope=")
+        std.url.encode_component(mut url, "repository:${r.repo}:${r.actions}")
+        let local = issuer.scheme is .Http
+        let req = http.ClientRequest.get(url)
+        req.max_response_bytes = 1048576
+        if auth != "" {
+            req.headers.set("Authorization", auth) ?? fail oci.Invalid { why: "invalid registry auth" }
+        }
+        let reply = request(local, req, false)?
+        if reply.status != 200 { fail oci.Invalid { why: "registry authorization: HTTP ${reply.status}" } }
+        let obj = json(reply.body.view_of())?
+        let token = string_field(obj, "token") ?? string_field(obj, "access_token")?
+        if token == "" { fail oci.Invalid { why: "empty registry token" } }
+        for i in 0..token.len() {
+            if token.byte(i) <= 32 || token.byte(i) >= 127 { fail oci.Invalid { why: "invalid registry token" } }
+        }
+        return "Bearer $token"
+    }
+    fail oci.Invalid { why: "registry authentication required" }
+}

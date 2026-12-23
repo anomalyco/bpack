@@ -1,0 +1,76 @@
+namespace bpack
+
+fn manifest_fixture(store: str, tag: str, arch: str) -> oci.Image needs { std.sys.Fs } fails { std.sys.IoError } {
+    let opts = oci.Options { tag: tag.clone(), arch: arch.clone() }
+    let layer = std.bytes.of_str("shared")
+    let image = oci.describe(opts, layer)
+    store_image(opts, layer, image, "$store/$tag")?
+    image
+}
+
+test "manifest create publishes a self-contained index sorted by platform" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.os.Libc } {
+        let store = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(store) }
+        let a = oci.full_name("app:a")?
+        let b = oci.full_name("app:b")?
+        let target = oci.full_name("localhost:5000/app:all")?
+        let dir = "$store/$target"
+        let arm = manifest_fixture(store, a, "arm64")?
+        let amd = manifest_fixture(store, b, "amd64")?
+        let id = manifest_create(store, target, [a.clone(), b.clone()])?
+        assert id == manifest_create(store, target, [b.clone(), a.clone()])?
+        std.sys.Fs.remove_tree("$store/$a")?
+        std.sys.Fs.remove_tree("$store/$b")?
+        assert std.sys.Fs.read_text("$dir/oci-layout")? == oci.LAYOUT
+        let root_bytes = std.sys.Fs.read("$dir/index.json")?
+        let root = json(root_bytes.view_of())?
+        let roots = field(root, "manifests")?
+        let row = roots.at(0)?
+        let d = blob_info(row)?
+        assert d.media == oci.INDEX_TYPE && id == "sha256:${d.id}"
+        assert string_field(field(row, "annotations")?, "org.opencontainers.image.ref.name")? == "all"
+        let index_bytes = verified(blob_path(dir, d.id), d)?
+        let index = json(index_bytes.view_of())?
+        let rows = field(index, "manifests")?
+        let archs: Vec<str> = ["amd64", "arm64"]
+        let ids: Vec<str> = [amd.mid.clone(), arm.mid.clone()]
+        for i in 0..2 {
+            let item = rows.at(i)?
+            assert string_field(field(item, "platform")?, "architecture")? == archs[i]
+            let child = blob_info(item)?
+            assert child.id == ids[i] && child.media == MANIFEST_TYPE
+            let manifest_bytes = verified(blob_path(dir, child.id), child)?
+            let manifest = json(manifest_bytes.view_of())?
+            for part in plan_downloads(manifest)? { let _ = verified(blob_path(dir, part.id), part)? }
+        }
+    }
+}
+
+test "manifest create preserves the old tag on duplicate platforms or corrupt input" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.os.Libc } {
+        let store = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(store) }
+        let a = oci.full_name("app:a")?
+        let b = oci.full_name("app:b")?
+        let target = oci.full_name("app:all")?
+        let _ = manifest_fixture(store, a, "amd64")?
+        let image = manifest_fixture(store, b, "amd64")?
+        let _ = manifest_fixture(store, target, "arm64")?
+        let before = std.sys.Fs.read_text("$store/$target/index.json")?
+        assert (manifest_create(store, target, [a.clone(), b.clone()]) ?? "") == ""
+        assert std.sys.Fs.read_text("$store/$target/index.json")? == before
+        assert (manifest_create(store, target, []) ?? "") == ""
+        assert (manifest_create(store, "../bad:tag", [a.clone()]) ?? "") == ""
+        assert (manifest_create(store, target, ["app:a"]) ?? "") == ""
+        let ids: Vec<str> = [image.id.clone(), image.cid.clone(), image.mid.clone()]
+        for id in ids {
+            let path = blob_path("$store/$b", id)
+            let original = std.sys.Fs.read(path)?
+            std.sys.Fs.write(path, Vec.filled(original.len(), 0u8))?
+            assert (manifest_create(store, target, [b.clone()]) ?? "") == ""
+            assert std.sys.Fs.read_text("$store/$target/index.json")? == before
+            std.sys.Fs.write(path, original)?
+        }
+    }
+}

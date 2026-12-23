@@ -1,0 +1,48 @@
+namespace bpack
+
+@derive(Copy, Eq, Hash)
+struct Inode { dev: u64, ino: u64, uid: u64, gid: u64 }
+
+struct Tree {
+    data: Vec<u8> = []
+    paths: oci.Paths = oci.Paths {}
+    links: Map<Inode, str> = Map.new()
+    names: Vec<u8> = Vec.filled(65536, 0u8)
+    value: Vec<u8> = Vec.filled(65536, 0u8)
+}
+
+fn add(mut tree: Tree, opts: oci.Options, src: str, dst: str, depth: u64)
+    needs { std.sys.Fs, LinuxAttrs } fails { std.sys.IoError, oci.Invalid }
+{
+    if depth > 256 { fail oci.Invalid { why: "tree too deep: $src" } }
+    let st = std.sys.Fs.stat(src)?
+    if dst == "" && !(st.kind is .Dir) { fail oci.Invalid { why: "only a directory can map to /" } }
+    if dst != "" {
+        let owner = oci.ownership(mut tree.paths, opts, dst)
+        let mode: Option<u32> = if depth == 0 && st.kind is .Dir { .Some(493) } else { .None }
+        if st.kind is .Dir { let _ = tree.paths.dirs.insert(dst.clone()) }
+        else { let _ = tree.paths.leaves.insert(dst.clone()) }
+        emit_path(mut tree, src, dst, st, CopyMode { owner, mode })?
+    }
+    if st.kind is .Dir {
+        for name in list_names(src)? {
+            oci.check_name(name)?
+            let path = if dst == "" { name.clone() } else { "$dst/$name" }
+            add(mut tree, opts, "$src/$name", path, depth + 1)?
+        }
+    }
+}
+
+fn pack(opts: oci.Options) -> Vec<u8> needs { std.sys.Fs, LinuxAttrs } fails { std.sys.IoError, oci.Invalid } {
+    let tree = Tree {}
+    for pair in opts.copies {
+        oci.parents(mut tree.data, mut tree.paths, opts, pair.after, false)?
+        let src = std.sys.Fs.resolve(pair.before)?
+        add(mut tree, opts, src, pair.after, 0)?
+    }
+    oci.parents(mut tree.data, mut tree.paths, opts, oci.image_path(opts.cwd)?, true)?
+    if tree.paths.applied != opts.owners.len() { fail oci.Invalid { why: "owner override names an absent path" } }
+    let Tree { data, .. } = move tree
+    oci.finish_tar(mut data)
+    data
+}

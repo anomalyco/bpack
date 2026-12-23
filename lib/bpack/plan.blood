@@ -1,0 +1,218 @@
+namespace bpack
+
+pub struct Step { op: str, body: str, line: u64, docs: Vec<Heredoc> = [] }
+
+pub fn instructions(contents: str) -> Vec<Step> fails { oci.Invalid } {
+    let supported: Vec<str> = ["from", "arg", "run", "copy", "workdir", "env", "label",
+        "cmd", "entrypoint", "shell", "user", "stopsignal", "volume", "expose", "add", "healthcheck", "maintainer"]
+    let steps: Vec<Step> = []
+    let pending = ""
+    let line: u64 = 0
+    let lines = contents.split("\n")
+    while line < lines.len() {
+        let raw = lines[line]
+        line += 1
+        let part = raw.trim()
+        if part == "" || part.starts_with("#") {
+            if part.starts_with("#") && std.text.ascii_lower_str(part).contains("escape=") {
+                fail oci.Invalid { why: "alternate Dockerfile escapes are unsupported" }
+            }
+            continue
+        }
+        if part.ends_with("\\") {
+            pending.push(std.text.strip_suffix(part, "\\") ?? "")
+            pending.push(" ")
+            continue
+        }
+        pending.push(part)
+        let words = pending.split_whitespace()
+        if words.len() < 2 { fail oci.Invalid { why: "line $line: missing instruction arguments" } }
+        let tail = std.text.strip_prefix(pending, words[0]) ?? fail oci.Invalid { why: "invalid instruction" }
+        let op = std.text.ascii_lower_str(words[0])
+        if !supported.contains(op) { fail oci.Invalid { why: "line $line: unsupported instruction $op" } }
+        let step = Step { op: move op, body: tail.trim(), line }
+        if step.op == "run" || step.op == "copy" || step.op == "add" {
+            step.docs = heredocs(step.body, lines, mut line)?
+        }
+        steps.push(move step)
+        pending = ""
+    }
+    if pending != "" { fail oci.Invalid { why: "unfinished Dockerfile continuation" } }
+    steps
+}
+
+fn stage_copy(other: Stage) -> Stage {
+    let s = Stage { arch: other.arch.clone(), history: other.history.clone() }
+    for d in other.layers {
+        s.layers.push(Blob { id: d.id.clone(), size: d.size, diff: d.diff.clone(), media: d.media.clone() })
+    }
+    for key in other.config.keys_view() {
+        s.config.insert(key.clone(), other.config.get(key) ?? "null")
+    }
+    for key in other.args.keys_view() { s.args.insert(key.clone(), other.args.get(key) ?? "") }
+    s
+}
+
+fn from(job: Build, ws: Workspace, stages: Vec<Stage>, raw: str, global: Map<str,str>) -> Stage
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup } fails { oci.Invalid, std.sys.IoError }
+{
+    let words = words_of(raw, global)?
+    let i: u64 = 0
+    let arch = job.arch.clone()
+    if words.len() > 0 && words[0].starts_with("--platform=") {
+        arch = match words[0] {
+            "--platform=linux/amd64" => "amd64",
+            "--platform=linux/arm64" => "arm64",
+            _ => fail oci.Invalid { why: "unsupported stage platform" },
+        }
+        i = 1
+    }
+    let name = ""
+    if words.len() == i + 3 && words[i+1].eq_ignore_ascii_case("as") {
+        name = words[i+2].clone()
+        if (try stage_index(stages, name)) is .Ok { fail oci.Invalid { why: "duplicate stage: $name" } }
+    } else if words.len() != i + 1 { fail oci.Invalid { why: "invalid FROM" } }
+    let source = words[i]
+    let stage = if (try stage_index(stages, source)) is .Ok(id) {
+        if i != 0 && stages[id].arch != arch { fail oci.Invalid { why: "wrong base image platform" } }
+        stage_copy(stages[id])
+    } else { base_image(job, ws, source, arch)? }
+    stage.index = stages.len()
+    stage.base_count = stage.layers.len()
+    stage.name = move name
+    stage
+}
+
+fn argument(mut scope: Map<str,str>, overrides: Map<str,str>, global: Map<str,str>, body: str) fails { oci.Invalid } {
+    let pair = body.split_once("=") ?? std.text.Pair { before: body.clone(), after: "" }
+    if pair.before == "" || pair.before.contains(" ") { fail oci.Invalid { why: "invalid ARG name" } }
+    if overrides.get_cloned(pair.before) is .Some(value) {
+        scope.insert(pair.before.clone(), value.clone())
+    } else if body.contains("=") {
+        let values = words_of(pair.after, scope)?
+        scope.insert(pair.before.clone(), std.text.join(values, " "))
+    } else if global.get_cloned(pair.before) is .Some(value) {
+        scope.insert(pair.before.clone(), value.clone())
+    }
+}
+
+fn platform_args(arch: str, host: str) -> Map<str,str> {
+    let m: Map<str,str> = Map.new()
+    m.insert("TARGETARCH", arch.clone())
+    m.insert("TARGETOS", "linux")
+    m.insert("TARGETPLATFORM", "linux/$arch")
+    m.insert("BUILDARCH", host.clone())
+    m.insert("BUILDOS", "linux")
+    m.insert("BUILDPLATFORM", "linux/$host")
+    m.insert("TARGETVARIANT", "")
+    m.insert("BUILDVARIANT", "")
+    m
+}
+
+/// Resolve the COPY input independently of the destination. An image source
+/// is not a declared stage and must not alter subsequent numeric stage IDs.
+fn copy_input(job: Build, ws: Workspace, mut stages: Vec<Stage>, mut s: Stage, rules: Vec<Rule>, body: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { oci.Invalid, std.sys.IoError }
+{
+    let tail = body.clone()
+    let flags = ""
+    let source = ""
+    while tail.starts_with("--") {
+        let pair = tail.split_once(" ") ?? fail oci.Invalid { why: "incomplete COPY" }
+        if pair.before.starts_with("--from=") {
+            if source != "" || pair.before == "--from=" { fail oci.Invalid { why: "expected one COPY source stage or image" } }
+            source = pair.before[7..pair.before.len()].clone()
+        } else { flags.push("${pair.before} ") }
+        tail = pair.after.trim()
+    }
+    if source == "" { copy_step_layer(ws, mut s, job.context, rules, body)?; return }
+    let root = ""
+    if (try stage_index(stages, source)) is .Ok(id) {
+        materialize(ws, mut stages[id])?
+        root = stages[id].dir.clone()
+    } else {
+        if decimal_id(source) || source == s.name {
+            fail oci.Invalid { why: "invalid COPY stage: $source" }
+        }
+        let external = base_image(job, ws, source, s.arch)?
+        materialize(ws, mut external)?
+        root = external.dir.clone()
+    }
+    copy_step_layer(ws, mut s, root, [], "$flags$tail")?
+}
+
+fn evaluate(job: Build, ws: Workspace, steps: Vec<Step>) -> Stage needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup } fails { oci.Invalid, std.sys.IoError } {
+    let overrides: Map<str,str> = Map.new()
+    for item in job.args {
+        let pair = item.split_once("=") ?? fail oci.Invalid { why: "expected build argument" }
+        if pair.before == "" { fail oci.Invalid { why: "empty build argument name" } }
+        let std.text.Pair { before, after } = move pair
+        overrides.insert(move before, move after)
+    }
+    let rules = read_rules(job)?
+    let host = if std.os.host_cpu() is .Aarch64 { "arm64" } else { "amd64" }
+    let global = platform_args(job.arch, host)
+    let stages: Vec<Stage> = []
+    let active = false
+    let current = Stage {}
+    for item in steps {
+        if item.op == "from" {
+            if active {
+                if job.target != "" && (job.target == current.name || job.target == "${current.index}") { return current }
+                stages.push(move current)
+            }
+            current = from(job, ws, stages, item.body, global)?
+            active = true
+            continue
+        }
+        if item.op == "arg" {
+            if active { argument(mut current.args, overrides, global, item.body)? }
+            else { argument(mut global, overrides, Map.new(), item.body)? }
+            continue
+        }
+        if !active { fail oci.Invalid { why: "expected FROM" } }
+        std.sys.Stdio.eprintln("[${item.line}] ${item.op}")
+        if item.op == "copy" || item.op == "add" {
+            if item.docs.len() > 0 { copy_inline(ws, mut current, item)? }
+            else {
+                if item.op == "add" { check_add(job.context, rules, current, item.body)? }
+                copy_input(job, ws, mut stages, mut current, rules, item.body)?
+            }
+        } else if item.op == "workdir" { set_dir(ws, mut current, item.body)? }
+        else if item.op == "run" {
+            let body = run_body(current, item)?
+            run_step(job, ws, mut current, body)?
+        } else { settings(mut current, item.op, item.body)? }
+    }
+    if !active { fail oci.Invalid { why: "missing FROM" } }
+    if job.target != "" && job.target != current.name && job.target != "${current.index}" {
+        fail oci.Invalid { why: "unknown target: ${job.target}" }
+    }
+    current
+}
+
+fn execute_plan(job: Build) -> Receipt needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup } fails { oci.Invalid, std.sys.IoError } {
+    let contents = std.sys.Fs.read_text(job.file) ?? fail oci.Invalid { why: "expected UTF-8 Dockerfile" }
+    let steps = instructions(contents)?
+    let store = std.sys.Fs.resolve(job.store)?
+    if job.destination != "" && job.destination != "-" && std.sys.Fs.exists(job.destination)? {
+        let output = std.sys.Fs.resolve(job.destination)?
+        if output.starts_with("${job.context}/") { fail oci.Invalid { why: "existing output in build context" } }
+    }
+    let cache = "$store/.cache"
+    std.sys.Fs.make_dir_all("$cache/blobs/sha256")?
+    std.sys.Fs.make_dir_all("$cache/refs")?
+    std.sys.Fs.make_dir_all("$cache/runs")?
+    std.sys.Fs.make_dir_all("$cache/paths")?
+    std.sys.Fs.make_dir_all("$cache/roots")?
+    std.sys.Fs.make_dir_all("$cache/verified")?
+    let lock = store_lock(store, .Shared)?
+    defer std.os.close_quiet(move lock)
+    let temp = temp_root(cache)?
+    let overlay = !cache.contains(",") && !cache.contains(":") && !cache.contains("\\") && private_mounts()?
+    let ws = Workspace { store, cache, temp, overlay, uids: mapped("uid", LinuxBuild.uid()), gids: mapped("gid", LinuxBuild.gid()) }
+    defer cleanup_workspace(ws)
+    let stage = evaluate(job, ws, steps)?
+    publish(job, ws, mut stage)?
+}

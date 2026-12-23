@@ -1,0 +1,11 @@
+Package {
+    name: "bpack"
+    version: "0.1.0"
+    src: "."
+    ffi: Ffi { symbols: ["llistxattr", "lgetxattr", "res_query", "read", "write", "socketpair", "fork", "waitpid", "execvp", "_exit", "unshare", "mount", "syscall", "umount2", "chdir", "dup2", "clearenv", "setenv", "getuid", "getgid", "sethostname", "prctl", "socket", "ioctl", "close", "chmod", "lchown", "symlink", "link"] }
+    deps: [
+        Dep { name: "oci" }
+        Dep { name: "http", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tar" }
+    ]
+}

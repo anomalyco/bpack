@@ -1,0 +1,80 @@
+namespace bpack
+
+test "Dockerfile RUN heredocs distinguish scripts from shell redirections" {
+    let steps = instructions("RUN <<-'SCRIPT'\r\n\t[ -n \"$$A\" ]\r\n\t# keep\r\n\r\n\tSCRIPT\r\nRUN cat <<A 3<<'B'\n  x \nA\n$$y\nB\nRUN echo '<<literal'\n")?
+    assert steps.len() == 3 && steps[1].line == 6 && steps[2].line == 11
+    let s = Stage {}
+    settings(mut s, "shell", "[\"/bin/bash\",\"-ec\"]")?
+    let argv = command(s, run_body(s, steps[0])?)?
+    assert argv[0] == "/bin/bash" && argv[2] == "[ -n \"$$A\" ]\n# keep\n\n"
+    assert run_body(s, steps[1])? == "cat <<A 3<<'B'\n  x \nA\n$$y\nB\n"
+    assert steps[2].docs.len() == 0
+    let flagged = instructions("RUN --mount=type=cache,target=/cache --network=none <<EOF\necho 1\nEOF")?
+    assert run_body(s, flagged[0])?.starts_with("--mount=type=cache,target=/cache --network=none [")
+    let shift = instructions("RUN echo $((1 << 2))")?
+    assert shift[0].docs.len() == 0
+    assert !((try instructions("RUN <<A\nunfinished\n")) is .Ok)
+}
+
+test "Dockerfile COPY heredocs write literal and expanded files in one layer" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc, LinuxAttrs, LinuxBuild } {
+        let temp = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(temp) }
+        let ws = Workspace { temp: temp.clone(), store: temp.clone(), cache: temp.clone(), uids: 1, gids: 1, overlay: false }
+        std.sys.Fs.make_dir_all("$temp/blobs/sha256")?
+        let s = Stage {}
+        settings(mut s, "env", "A=hello")?
+        let steps = instructions("COPY --chmod=0755 <<one <<'two' /out/\n  \"$$A\"  \n\none\n$$A\ntwo\n")?
+        copy_inline(ws, mut s, steps[0])?
+        assert s.layers.len() == 1
+        materialize(ws, mut s)?
+        assert std.sys.Fs.read_text("${s.dir}/out/one")? == "  \"hello\"  \n\n"
+        assert std.sys.Fs.read_text("${s.dir}/out/two")? == "$$A\n"
+        assert (std.sys.Fs.stat("${s.dir}/out/two")?.mode & 511) == 493
+    }
+}
+
+test "Dockerfile ADD checks content rather than extension" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.os.Libc } {
+        let root = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(root) }
+        let data: Vec<u8> = []
+        oci.text(mut data, "file", "value")?
+        oci.finish_tar(mut data)
+        std.sys.Fs.write("$root/archive", data)?
+        std.sys.Fs.write("$root/file.tar", std.bytes.of_str("ordinary"))?
+        check_add(root, [], Stage {}, "file.tar /")?
+        for input in ["arch* /", "https://example.com/file /"] {
+            let rejected = try { check_add(root, [], Stage {}, input)?; false } catch {
+                oci.Invalid { why } => why.contains("unsupported"),
+                std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+            }
+            assert rejected
+        }
+    }
+}
+
+test "Dockerfile automatic build arguments are scoped independently of target" {
+    let global = platform_args("arm64", "amd64")
+    let s = Stage {}
+    assert stage_env(s)?.len() == 0
+    argument(mut s.args, Map.new(), global, "BUILDARCH")?
+    assert stage_env(s)?[0] == "BUILDARCH=amd64"
+    assert words_of("$$BUILDPLATFORM/$$TARGETARCH", global)?[0] == "linux/amd64/arm64"
+}
+
+test "Dockerfile HEALTHCHECK keeps Docker units and MAINTAINER merges OCI labels" {
+    let s = Stage {}
+    assert command(s, "[ -d /data ]")?[0] == "/bin/sh"
+    assert command(s, "[ \"test\", \"-d\", \"/data\" ]")?[0] == "test"
+    settings(mut s, "healthcheck", "--interval=1m0.5s --timeout=500ms --retries=3 CMD curl -f / || exit 1")?
+    assert (s.config.get("Healthcheck") ?? "") == "{\"Interval\":60500000000,\"Retries\":3,\"Test\":[\"CMD-SHELL\",\"curl -f / || exit 1\"],\"Timeout\":500000000}"
+    assert healthcheck("CMD [\"check\",\"-v\"]")? == "{\"Test\":[\"CMD\",\"check\",\"-v\"]}"
+    assert !((try healthcheck("--interval=0s CMD check")) is .Ok)
+    assert !((try healthcheck("--timeout=9999999999h CMD check")) is .Ok)
+    settings(mut s, "healthcheck", "NONE")?
+    assert (s.config.get("Healthcheck") ?? "") == "{\"Test\":[\"NONE\"]}"
+    settings(mut s, "label", "a=b")?
+    settings(mut s, "maintainer", "Someone <dev@example.com>")?
+    assert (s.config.get("Labels") ?? "") == "{\"a\":\"b\",\"org.opencontainers.image.authors\":\"Someone <dev@example.com>\"}"
+}

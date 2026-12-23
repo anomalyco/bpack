@@ -5,19 +5,54 @@ or a separate container runtime. `bpack` is a statically linked Linux binary.
 It executes `RUN` with Linux namespaces, using programs **inside the stage**.
 
 This is an experimental replacement for a subset of `docker build`. The
-result is an OCI layout or tar archive, not a tag in a Docker daemon.
+result can be a local OCI layout, tar archive or published registry image.
+The following features describe this checkout; the registry-pinned Thorn
+release may lag it.
 
 ## Install with Thorn
 
 On Linux x86-64, [Thorn](https://github.com/anomalyco/thorn) builds bpack
-from source and installs the static binary. For now, sign in with `gh`
-using an account with read access to `anomalyco/blood-private`.
+from source and installs the static binary.
 
 ```sh
 thorn registry update
-THORN_GITHUB_REPO=anomalyco/blood-private thorn install bpack
+thorn install bpack
 bpack --help
 ```
+
+## Use as a Blood library
+
+`lib/oci` is a self-contained Blood package with `caps: []`. Copy that directory
+into a Blood workspace, include it in the workspace members and add
+`Dep { name: "oci" }` to the consuming package. No FFI permission, private
+packages, CLI, filesystem or environment are needed for this example:
+
+```blood
+fn package_app(bytes: Vec<u8>) -> oci.Bundle fails { oci.Invalid } {
+    let opts = oci.Options { tag: oci.full_name("demo:v1")?, entry: ["/app"] }
+    oci.build(opts, [oci.File { path: "/app", mode: 493, data: bytes.clone() }])?
+}
+```
+
+The bundle contains a tar archive, its uncompressed layer, and the config and
+manifest JSON and raw SHA-256 hex IDs (`image.cid`, `image.mid`). For large
+payloads, use `oci.pack` and `oci.describe` to skip allocating a second copy
+in the archive. `oci.index` builds a deterministic multi-platform index from
+`oci.PlatformManifest` values in memory. See [the independent consumer](examples/embedded/example.blood).
+
+`lib/bpack` adds Dockerfile parsing and the Linux build engine. This package
+requires `oci`, the pinned Blood packages from `build.sh` and FFI permission.
+`bpack.instructions(text)` parses without doing I/O. `bpack.build(move job)`
+takes a `bpack.Build` with explicit context, store, tag and options. It returns
+a `Receipt` with `config`, `manifest` (both `sha256:`-prefixed) and `location`.
+Use `bpack.image_name` to normalize names for the store APIs. See
+[the typed build test](lib/bpack/worker_tests.blood) for service wiring.
+
+The engine does real I/O. General builds fork a worker inside the calling
+program; the worker owns namespace changes and registry children. Use a
+single-threaded, fork-capable Linux host for these builds. Progress and RUN
+output use stderr. The [CLI](apps/cli/main.blood) handles flags, store defaults,
+digest files and exit codes.
 
 ## Build a Dockerfile
 
@@ -45,18 +80,83 @@ defaults to `$XDG_DATA_HOME/bpack/images` or `~/.local/share/bpack/images`.
 Use a trusted store outside your context. To stream a tar on stdout, pass
 `-o type=oci,dest=-`. Progress and the output from `RUN` go to stderr.
 
+### Publish and manage images
+
+```sh
+export REGISTRY_AUTH_FILE=/path/outside/context/auth.json
+bpack build -t registry.example.org/team/site:v1 \
+  -t registry.example.org/team/site:stable --label revision=abc \
+  --iidfile ../image.id --push --digestfile ../published.digest .
+
+bpack images
+bpack inspect registry.example.org/team/site:v1
+bpack tag registry.example.org/team/site:v1 preview:local
+bpack push preview:local registry.example.org/team/site:preview
+bpack rmi preview:local
+bpack prune --dry-run
+```
+
+`--authfile` overrides `REGISTRY_AUTH_FILE`. Supply a containers `auth.json`
+or Docker `config.json` with inline `auths` entries. No external credential
+helpers or login command. Basic and Bearer challenges are supported; credentials
+are sent only to the registry itself or Docker Hub's token endpoint for Hub
+images. Use explicit registry hostnames for pushes. HTTPS is the default;
+explicit `http://127.0.0.1:PORT/...` is available for local testing.
+
+Push checks for existing blobs, uploads missing ones and verifies the published
+digest. `--iidfile` records the local config ID. `--digestfile` records the
+manifest or index digest after successful publication. Tags publish sequentially;
+a failure can leave earlier tags published. Retry with `bpack push` from the
+local store. Multiple tags and `--push` require local layout output.
+
+`inspect` prints JSON with verified manifests and configs. `prune` removes
+unreferenced blobs from existing image layouts after verifying their reachable
+content. It takes an exclusive store lock and preserves named images and build
+caches. A dry run lists the same paths without deleting them.
+
+### Multi-platform images
+
+```sh
+bpack build --platform linux/amd64 -t site:amd64 .
+bpack build --platform linux/arm64 -t site:arm64 .
+bpack manifest create site:release site:amd64 site:arm64
+bpack push --digestfile ../index.digest site:release registry.example.org/team/site:v1
+```
+
+`manifest create` combines local images into a self-contained OCI index,
+orders entries by platform and rejects duplicates. Use `FROM --platform=$BUILDPLATFORM`
+for native compiler stages and `ARG TARGETARCH` to select cross-compiler output.
+The image architecture alone does not cross-compile binaries or emulate a CPU.
+
+### Package caches
+
+```dockerfile
+RUN --mount=type=cache,id=npm,target=/root/.npm,sharing=locked npm ci
+```
+
+Cache mounts persist in the store across builds, including `--no-cache`.
+Changing the mount ID or target invalidates the RUN result. Cache contents
+are excluded from the result key and image layers. The default is `sharing=shared`;
+use `locked` for tools requiring exclusive access. Use distinct IDs for caches
+that are incompatible across projects or platforms.
+
 ### Supported today
 
-- `FROM scratch`, previous stages, local bpack tags, or public registry
-  tags and SHA-256 digests. Anonymous HTTPS pulls, Docker Hub shorthand,
+- `FROM scratch`, previous stages, local bpack tags, or registry
+  tags and SHA-256 digests. Anonymous or authenticated pulls, Docker Hub shorthand,
   Linux amd64/arm64 platform selection and gzip or uncompressed layers.
-- `COPY` with stage names or numbers, multiple sources, globs, JSON arrays,
-  numeric `--chown` and octal `--chmod`. Common `.dockerignore` patterns
-  including `**` and `!`, and Dockerfile-specific ignore files.
+- `COPY` from stages or other images, multiple sources, globs, JSON arrays,
+  numeric or named `--chown` and octal `--chmod`. Local non-archive `ADD` and
+  heredocs for `COPY`, `ADD` and `RUN`.
+- `Containerfile` before `Dockerfile`. Ignore rules support `**` and `!`.
+  First existing file wins: explicit `--ignorefile`, file-specific
+  `.dockerignore`, file-specific `.containerignore`, context `.containerignore`,
+  then context `.dockerignore`.
 - Shell and JSON `RUN`, `RUN --network=none`, `SHELL`, `ARG`, `ENV`,
   `WORKDIR`, `LABEL`, `USER` for runtime metadata, `CMD`, `ENTRYPOINT`,
-  `VOLUME`, `EXPOSE` and `STOPSIGNAL`.
-- `-f`, one `-t`, `--target`, `--build-arg KEY=VALUE`, `--platform`,
+  `VOLUME`, `EXPOSE`, `STOPSIGNAL`, `MAINTAINER` (authors label) and
+  `HEALTHCHECK` (Docker metadata; OCI consumers may ignore it).
+- `bud` alias, `-f`, repeated `-t`, `--target`, `--build-arg KEY=VALUE`, `--platform`,
   `--no-cache`, `--network=none`, `--pull` and OCI output.
 - Cached base blobs and RUN results. Where supported, the builder mounts
   unpacked bases as read-only lower layers in a private OverlayFS namespace.
@@ -86,9 +186,8 @@ range. bpack uses up to 65,536 mapped IDs. `RUN` after a non-root `USER` is
 not supported. The final `USER` is honored in the output configuration.
 
 This is not complete Dockerfile syntax. Stages are built in declaration
-order through the selected target. No private registry login, push, `ADD`,
-secret/cache mounts, heredocs, `ONBUILD`, emulation or multi-platform
-indexes as output. Network pulls use TLS 1.3, IPv4 DNS, and `/etc/ssl/certs/ca-certificates.crt`.
+order through the selected target. Remote or archive `ADD`, secret mounts,
+`ONBUILD`, and emulation are unsupported. Network pulls use TLS 1.3, IPv4 DNS, and `/etc/ssl/certs/ca-certificates.crt`.
 Blobs are currently limited to 1 GiB compressed and 2 GiB decompressed.
 `--native` explicitly restricts the build to the original Blood-only
 scratch packaging path; omit it for general Dockerfiles.
@@ -114,21 +213,25 @@ sets an individual owner. Run `bpack --help` for the other packaging flags.
 
 ## Source build
 
-Linux x86-64, Blood 0.0.3, Clang, static system libraries, Git and GNU tar.
-All bpack implementation code is Blood. `build.sh` imports only `.blood`
-sources from a pinned Blood checkout (including HTTP, TLS and the tar
-reader), compiles the Blood compiler's LLVM IR shards, then links them
-statically. The pinned sources currently require access to
-`anomalyco/blood-private`. No other language runtime or external builder
-is bundled. Linux interfaces such as namespaces, file metadata and DNS are
-called through Blood's FFI. The shell script and Python checks are development
-tools only.
+Linux x86-64, Blood 0.0.19, Clang, static system libraries, curl and GNU tar.
+All bpack implementation code is Blood. `build.sh` fetches the pinned Blood
+`v0.0.19` package sources from [anomalyco/blood](https://github.com/anomalyco/blood)
+(verified by SHA-256; set `BLOOD_ROOT` to a local checkout for offline builds),
+compiles the Blood compiler's LLVM IR shards, then links them statically. No
+other language runtime or external builder is bundled. Linux interfaces such as
+namespaces, file metadata and DNS are called through Blood's FFI. The shell
+script and Python checks are development tools only.
 
 ```sh
-export BLOOD_ROOT=/path/to/blood-private
 ./build.sh
 target/bpack --help
-blood test apps/assembly/engine_tests.blood
+blood check lib/oci lib/bpack apps/cli examples/embedded
+blood test lib/oci
+blood test examples/embedded
+blood test lib/bpack
+python3 apps/assembly/verify_ignore.py target/bpack
+python3 apps/assembly/verify_store.py target/bpack
+python3 apps/assembly/verify_registry.py target/bpack
 python3 apps/assembly/verify.py target/bpack
 sh apps/assembly/isolated.sh
 ```
@@ -140,14 +243,15 @@ cache invalidation, deletions and a failed build with an empty `PATH`.
 
 ```sh
 python3 apps/assembly/verify_run.py target/bpack
+python3 apps/assembly/verify_mounts.py target/bpack
+python3 apps/assembly/verify_platform.py target/bpack
 # On Linux with subordinate ID ranges configured, test ten pinned Dockerfiles:
 unshare --map-auto --map-root-user -m python3 apps/assembly/verify_images.py --no-cache
 ```
 
-The second test uses `unshare` only to set up the test environment with
+The pinned image test uses `unshare` only to set up the test environment with
 multiple mapped IDs. It checks the injected payloads in the output archives.
-The pinned recipes are in `benchmarks/oci-linux-amd64.json`. Only the
-`blood-linux-amd64.json` timings below apply to the current implementation.
+The pinned recipes are in `benchmarks/oci-linux-amd64.json`. The benchmarks below predate the library split and registry push support.
 
 `apps/assembly/examples.sh` separately stages digest-pinned Alpine, Nginx
 and Redis package payloads for direct assembly. Its optional `SMOKE=1`

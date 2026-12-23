@@ -1,0 +1,104 @@
+namespace bpack
+
+/// A successful response without a content digest is not proof that the
+/// registry has these bytes. Fall back to a bounded read of the named blob.
+fn confirm_blob(mut r: Registry, d: Blob, headers: http.ClientHeaders)
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { oci.Invalid }
+{
+    if check_digest(headers, d.id)? { return }
+    let data = get_registry(mut r, "blobs", "sha256:${d.id}", d.size + 8192)?
+    if data.len() != d.size || oci.digest(data.view_of()) != d.id {
+        fail oci.Invalid { why: "registry blob checksum mismatch" }
+    }
+}
+
+fn push_blob(mut r: Registry, dir: str, d: Blob)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { oci.Invalid, std.sys.IoError }
+{
+    let base = "${r.endpoint}/v2/${r.repo}/blobs"
+    let head = registry_request(mut r, .Head, "$base/sha256:${d.id}", "", .Empty, 1048576)?
+    if head.status == 200 {
+        confirm_blob(mut r, d, head.headers)?
+        return
+    }
+    if head.status != 404 { fail oci.Invalid { why: "registry blob lookup: HTTP ${head.status}" } }
+    let data = verified(blob_path(dir, d.id), d)?
+    let start = "$base/uploads/"
+    let post = registry_request(mut r, .Post, start, "", .Empty, 1048576)?
+    if post.status != 202 { fail oci.Invalid { why: "registry start upload: HTTP ${post.status}" } }
+    let location = registry_header(post.headers, "Location")
+    if location == "" { fail oci.Invalid { why: "registry omitted upload location" } }
+    let upload = http.resolve_location(registry_url(start)?, location) ?? fail oci.Invalid { why: "invalid upload location" }
+    let url = http.url_text(upload)
+    let sep = if url.contains("?") { "&" } else { "?" }
+    let result = registry_request(mut r, .Put, "$url${sep}digest=sha256:${d.id}", "Content-Type: application/octet-stream\r\n", .Bytes { data: move data }, 1048576)?
+    if result.status != 201 { fail oci.Invalid { why: "registry blob upload: HTTP ${result.status}" } }
+    confirm_blob(mut r, d, result.headers)?
+}
+
+/// Publish leaves before parents. Each child keeps the exact bytes named
+/// by its descriptor, including platform metadata and annotations.
+fn push_manifest(mut r: Registry, dir: str, ref: str, media: str, move raw: Vec<u8>, depth: u64, mut sent: Map<str, u64>) -> str
+    needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { oci.Invalid, std.sys.IoError }
+{
+    if depth > 16 { fail oci.Invalid { why: "nested manifest limit" } }
+    let id = oci.digest(raw.view_of())
+    let obj = json(raw.view_of())?
+    if (try obj.get("manifests")) is .Ok(index) {
+        if media != "application/vnd.oci.image.index.v1+json" && media != "application/vnd.docker.distribution.manifest.list.v2+json" {
+            fail oci.Invalid { why: "unsupported index type" }
+        }
+        let .List { items } = index else { fail oci.Invalid { why: "invalid manifest index" } }
+        if items.len() == 0 { fail oci.Invalid { why: "empty image index" } }
+        for i in 0..items.len() {
+            let child = blob_info(items.get(i))?
+            let data = verified(blob_path(dir, child.id), child)?
+            let _ = push_manifest(mut r, dir, "sha256:${child.id}", child.media, move data, depth + 1, mut sent)?
+        }
+    } else {
+        if media != MANIFEST_TYPE && media != "application/vnd.docker.distribution.manifest.v2+json" {
+            fail oci.Invalid { why: "unsupported manifest type" }
+        }
+        for d in plan_downloads(obj)? {
+            if sent.get_view(d.id) is .Some(size) {
+                if size != d.size { fail oci.Invalid { why: "conflicting blob sizes" } }
+                continue
+            }
+            push_blob(mut r, dir, d)?
+            sent.insert(d.id.clone(), d.size)
+        }
+    }
+    let url = "${r.endpoint}/v2/${r.repo}/manifests/$ref"
+    let reply = registry_request(mut r, .Put, url, "Content-Type: $media\r\n", .Bytes { data: move raw }, 1048576)?
+    if reply.status != 201 { fail oci.Invalid { why: "registry manifest upload: HTTP ${reply.status}" } }
+    if !check_digest(reply.headers, id)? {
+        let stored = get_registry(mut r, "manifests", ref, 8388608)?
+        if oci.digest(stored.view_of()) != id { fail oci.Invalid { why: "uploaded manifest digest mismatch" } }
+    }
+    "sha256:$id"
+}
+
+pub fn push(store: str, source: str, target: str, authfile: str) -> str
+    needs { std.os.Libc, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { oci.Invalid, std.sys.IoError }
+{
+    let lock = store_lock(store, .Shared)?
+    defer std.os.close_quiet(move lock)
+    let dir = "$store/${oci.full_name(source)?}"
+    let raw = std.sys.Fs.read("$dir/index.json")?
+    let index = json(raw.view_of())?
+    let entries = field(index, "manifests")?
+    let .List { items } = entries else { fail oci.Invalid { why: "invalid image index" } }
+    let r = open_registry(target, authfile, "pull,push")?
+    let tag = r.tag.clone()
+    let sent: Map<str, u64> = Map.new()
+    if items.len() == 1 {
+        let root = blob_info(items.get(0))?
+        let data = verified(blob_path(dir, root.id), root)?
+        return push_manifest(mut r, dir, tag, root.media, move data, 0, mut sent)?
+    }
+    push_manifest(mut r, dir, tag, "application/vnd.oci.image.index.v1+json", move raw, 0, mut sent)?
+}

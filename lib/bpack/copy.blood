@@ -1,0 +1,319 @@
+namespace bpack
+
+struct Rule { parts: Vec<str>, include: bool }
+
+/// Buildah's ContainerIgnoreFile checks both sidecars, with the Docker
+/// sidecar winning a tie. Context defaults have the opposite priority.
+fn ignore_file(job: Build) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if job.ignorefile != "" { return job.ignorefile.clone() }
+    for path in ["${job.file}.dockerignore", "${job.file}.containerignore",
+                 "${job.context}/.containerignore", "${job.context}/.dockerignore"] {
+        if std.sys.Fs.exists(path)? { return path.clone() }
+    }
+    ""
+}
+
+fn read_rules(job: Build) -> Vec<Rule> needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    let file = ignore_file(job)?
+    let rules: Vec<Rule> = []
+    if file == "" { return rules }
+    let path = std.sys.Fs.resolve(file)?
+    if job.ignorefile == "" && std.sys.Fs.stat(file)?.kind is .Symlink && !path.starts_with("${job.context}/") {
+        fail oci.Invalid { why: "ignore file points outside the context: $file" }
+    }
+    if !(std.sys.Fs.stat(path)?.kind is .File) { fail oci.Invalid { why: "expected a regular ignore file: $file" } }
+    let text = std.sys.Fs.read_text(path) ?? fail oci.Invalid { why: "cannot read $file" }
+    for line in text.split("\n") {
+        if line.starts_with("#") { continue }
+        let pattern = line.trim()
+        if pattern == "" { continue }
+        let include = pattern.starts_with("!")
+        if include { pattern = std.text.strip_prefix(pattern, "!") ?? "" }
+        if pattern == "" { fail oci.Invalid { why: "empty ignore pattern in $file" } }
+        let name = std.path.normalize(pattern)
+        if name == "." || name == "/" { continue }
+        let clean = std.text.strip_prefix(name, "/") ?? name.clone()
+        let parts: Vec<str> = []
+        let components = clean.split("/")
+        for i in 0..components.len() {
+            // Buildah interprets **suffix like **/suffix.
+            let part = components[i]
+            if part == "**" { parts.push("**"); continue }
+            let glob = part.clone()
+            if part.starts_with("**") {
+                parts.push("**")
+                glob = std.text.strip_prefix(part, "**") ?? ""
+            }
+            // Validate before walking: even an unmatched prefix must not hide a bad rule.
+            validate_glob(glob, i + 1 == components.len())?
+            parts.push(move glob)
+        }
+        rules.push(Rule { parts: move parts, include })
+    }
+    rules
+}
+
+fn class_char(pattern: str, at: u64) -> u64 fails { oci.Invalid } {
+    if at >= pattern.len() || pattern.byte(at) == '-' || pattern.byte(at) == ']' {
+        fail oci.Invalid { why: "bad character class: $pattern" }
+    }
+    if pattern.byte(at) != '\\' { return at }
+    if at + 1 == pattern.len() { fail oci.Invalid { why: "bad escape: $pattern" } }
+    at + 1
+}
+
+fn glob_class(pattern: str, start: u64, value: str) -> (u64, bool) fails { oci.Invalid } {
+    let i = start + 1
+    let neg = i < pattern.len() && pattern.byte(i) == '^'
+    if neg { i += 1 }
+    let hit = false
+    loop {
+        let lo = class_char(pattern, i)?
+        i = lo + std.text.scalar_len(pattern.byte(lo))
+        let first = pattern[lo..i]
+        if i < pattern.len() && pattern.byte(i) == '-' {
+            let hi = class_char(pattern, i + 1)?
+            i = hi + std.text.scalar_len(pattern.byte(hi))
+            let last = pattern[hi..i]
+            if first > last { fail oci.Invalid { why: "bad range: $pattern" } }
+            if first <= value && value <= last { hit = true }
+        } else if first == value { hit = true }
+        if i < pattern.len() && pattern.byte(i) == ']' { return (i + 1, hit != neg) }
+    }
+}
+
+fn validate_glob(pattern: str, last: bool) fails { oci.Invalid } {
+    let i: u64 = 0
+    while i < pattern.len() {
+        if pattern.byte(i) == '*' && i + 1 < pattern.len() && pattern.byte(i+1) == '*' {
+            if last && i + 2 == pattern.len() { return }
+            fail oci.Invalid { why: "unsupported embedded ** in ignore pattern: $pattern" }
+        }
+        if pattern.byte(i) == '[' {
+            let (end, _) = glob_class(pattern, i, "")?
+            i = end
+        } else {
+            if pattern.byte(i) == '\\' {
+                i += 1
+                if i == pattern.len() { fail oci.Invalid { why: "bad escape: $pattern" } }
+            }
+            i += std.text.scalar_len(pattern.byte(i))
+        }
+    }
+}
+
+fn component_match(pattern: str, name: str) -> bool fails { oci.Invalid } {
+    let i: u64 = 0
+    let j: u64 = 0
+    let retry: u64 = 0
+    let next: u64 = 0
+    while j < name.len() {
+        if i < pattern.len() {
+            let c = pattern.byte(i)
+            if c == '*' {
+                i += 1
+                next = i
+                retry = j
+                continue
+            }
+            let end = j + std.text.scalar_len(name.byte(j))
+            if c == '[' {
+                let (after, hit) = glob_class(pattern, i, name[j..end])?
+                if hit { j = end; i = after; continue }
+            } else if c == '?' { i += 1; j = end; continue }
+            else {
+                if c == '\\' {
+                    i += 1
+                    if i == pattern.len() { fail oci.Invalid { why: "bad escape: $pattern" } }
+                }
+                let after = i + std.text.scalar_len(pattern.byte(i))
+                if pattern[i..after] == name[j..end] { i = after; j = end; continue }
+            }
+        }
+        if next == 0 { return false }
+        retry += std.text.scalar_len(name.byte(retry))
+        j = retry
+        i = next
+    }
+    while i < pattern.len() && pattern.byte(i) == '*' { i += 1 }
+    i == pattern.len()
+}
+
+fn matches(parts: Vec<str>, name: Vec<str>) -> bool fails { oci.Invalid } {
+    let i: u64 = 0
+    let j: u64 = 0
+    let next: u64 = 0
+    let retry: u64 = 0
+    while j < name.len() {
+        if i == parts.len() { return true }
+        if parts[i] == "**" { i += 1; next = i; retry = j; continue }
+        if component_match(parts[i], name[j])? { i += 1; j += 1; continue }
+        if next == 0 { return false }
+        retry += 1
+        j = retry
+        i = next
+    }
+    i == parts.len()
+}
+
+fn excluded(rules: Vec<Rule>, name: str) -> bool fails { oci.Invalid } {
+    if name == "." || rules.len() == 0 { return false }
+    let parts = name.split("/")
+    let skip = false
+    for rule in rules {
+        if matches(rule.parts, parts)? { skip = !rule.include }
+    }
+    skip
+}
+
+fn sources(root: str, raw: str) -> Vec<str> needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    let clean = std.text.strip_prefix(raw, "/") ?? raw.clone()
+    if raw == "" || clean.split("/").contains("..") { fail oci.Invalid { why: "invalid COPY source $raw" } }
+    let pattern = std.path.normalize(clean)
+    let current: Vec<str> = ["."]
+    for part in pattern.split("/") {
+        let paths: Vec<str> = []
+        for dir in current {
+            let base = below(root, dir)?
+            if part.contains("*") || part.contains("?") || part.contains("[") {
+                for leaf in list_names(base)? {
+                    if component_match(part, leaf)? { paths.push(std.path.normalize("$dir/$leaf")) }
+                }
+            } else { paths.push(std.path.normalize("$dir/$part")) }
+        }
+        current = move paths
+    }
+    if current.len() == 0 { fail oci.Invalid { why: "no match for $raw" } }
+    current
+}
+
+fn copy_tree(mut tree: Tree, rules: Vec<Rule>, root: str, name: str, dst: str, attrs: CopyMode, depth: u64)
+    needs { std.sys.Fs, LinuxAttrs } fails { oci.Invalid, std.sys.IoError }
+{
+    if depth > 256 { fail oci.Invalid { why: "COPY depth exceeded" } }
+    let skip = excluded(rules, name)?
+    if skip {
+        // An exception can select descendants of an excluded directory.
+        let exceptions = false
+        for rule in rules {
+            if rule.include { exceptions = true; break }
+        }
+        if !exceptions { return }
+    }
+    let source = "$root/$name"
+    let st = std.sys.Fs.stat(source)?
+    if dst != "" && !skip { emit_path(mut tree, source, dst, st, attrs)? }
+    if st.kind is .Dir {
+        for child in list_names(source)? {
+            let rel = if name == "." { child.clone() } else { "$name/$child" }
+            let target = if dst == "" { child.clone() } else { "$dst/$child" }
+            copy_tree(mut tree, rules, root, rel, target, attrs, depth + 1)?
+        }
+    }
+}
+
+fn stage_index(stages: Vec<Stage>, name: str) -> u64 fails { oci.Invalid } {
+    for i in 0..stages.len() {
+        if name == "$i" || (name != "" && stages[i].name == name) { return i }
+    }
+    fail oci.Invalid { why: "unknown stage: $name" }
+}
+
+fn decimal_id(value: str) -> bool {
+    for i in 0..value.len() { if !std.text.is_ascii_digit(value.byte(i)) { return false } }
+    value != ""
+}
+
+/// Look up names in the destination image only. Never follow a link to
+/// the host's user database. A numeric ID needs no materialized root.
+fn account(root: str, file: str, name: str) -> Vec<str> needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    let path = below(root, "etc/$file")?
+    if !(std.sys.Fs.stat(path)?.kind is .File) { fail oci.Invalid { why: "invalid /etc/$file" } }
+    let text = std.sys.Fs.read_text(path) ?? fail oci.Invalid { why: "cannot read /etc/$file" }
+    for line in text.split("\n") {
+        if line.starts_with("$name:") { return line.split(":") }
+    }
+    fail oci.Invalid { why: "unknown $file entry: $name" }
+}
+
+fn copy_owner(ws: Workspace, mut s: Stage, spec: str) -> oci.Owner
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { oci.Invalid, std.sys.IoError }
+{
+    let ids = spec.split(":")
+    if ids.len() > 2 || ids[0] == "" || ids[ids.len()-1] == "" { fail oci.Invalid { why: "expected user[:group]" } }
+    let user = ids[0]
+    let group = ids[ids.len()-1]
+    let uid: u64 = 0
+    let gid: u64 = 0
+    if decimal_id(user) {
+        uid = oci.number(user, 4294967294)?
+        gid = uid
+    } else {
+        materialize(ws, mut s)?
+        let row = account(s.dir, "passwd", user)?
+        if row.len() < 4 { fail oci.Invalid { why: "bad passwd record" } }
+        uid = oci.number(row[2], 4294967294)?
+        gid = oci.number(row[3], 4294967294)?
+    }
+    if ids.len() == 2 {
+        if decimal_id(group) { gid = oci.number(group, 4294967294)? }
+        else {
+            materialize(ws, mut s)?
+            let row = account(s.dir, "group", group)?
+            if row.len() < 3 { fail oci.Invalid { why: "bad group record" } }
+            gid = oci.number(row[2], 4294967294)?
+        }
+    }
+    oci.Owner { uid, gid }
+}
+
+fn copy_step_layer(ws: Workspace, mut s: Stage, context: str, rules: Vec<Rule>, body: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { oci.Invalid, std.sys.IoError }
+{
+    let tail = body.clone()
+    let attrs = CopyMode {}
+    while tail.starts_with("--") {
+        let pair = tail.split_once(" ") ?? fail oci.Invalid { why: "incomplete COPY" }
+        let flag = pair.before.split_once("=") ?? fail oci.Invalid { why: "COPY flags require a value" }
+        if flag.before == "--chmod" {
+            let bits: u32 = 0
+            if flag.after.len() == 0 || flag.after.len() > 4 { fail oci.Invalid { why: "bad mode" } }
+            for i in 0..flag.after.len() {
+                let c = flag.after.byte(i)
+                if c < '0' || c > '7' { fail oci.Invalid { why: "expected octal mode" } }
+                bits = bits * 8 + (c - 48).to_u32()
+            }
+            attrs.mode = .Some(bits)
+        } else if flag.before == "--chown" {
+            attrs.owner = copy_owner(ws, mut s, flag.after)?
+        } else { fail oci.Invalid { why: "unsupported COPY flag: ${flag.before}" } }
+        tail = pair.after.trim()
+    }
+    let args = if tail.starts_with("[") { strings_of(tail)? } else { words_of(tail, variable_map(stage_env(s)?))? }
+    if args.len() < 2 { fail oci.Invalid { why: "COPY requires sources and destination" } }
+    let last = args.len() - 1
+    let root = context
+    let base = std.path.normalize(std.path.join(workdir(s), args[last]))
+    let as_dir = args[last].ends_with("/") || args[last] == "." || base == "/" || base == workdir(s)
+    let paths: Vec<str> = []
+    for i in 0..last {
+        for name in sources(root, args[i])? {
+            if excluded(rules, name)? { continue }
+            paths.push(name.clone())
+        }
+    }
+    if paths.len() == 0 { fail oci.Invalid { why: "all COPY inputs are excluded" } }
+    if paths.len() > 1 && !as_dir { fail oci.Invalid { why: "multiple sources require a directory" } }
+    if !as_dir { as_dir = path_kind(ws, mut s, base)? == "dir" }
+    let tree = Tree {}
+    for name in paths {
+        let source = below(root, name)?
+        let dst = oci.image_path(base)?
+        if as_dir && !(std.sys.Fs.stat(source)?.kind is .Dir) {
+            dst = std.path.join(dst, std.path.file_name(name) ?? fail oci.Invalid { why: "no file name" })
+        }
+        copy_tree(mut tree, rules, root, name, dst, attrs, 0)?
+    }
+    let Tree { data, .. } = move tree
+    add_layer(ws, mut s, move data)?
+}

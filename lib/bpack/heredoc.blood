@@ -1,0 +1,178 @@
+namespace bpack
+
+pub struct Heredoc {
+    start: u64
+    end: u64
+    name: str
+    expand: bool
+    data: str = ""
+}
+
+fn heredocs(body: str, lines: Vec<str>, mut line: u64) -> Vec<Heredoc> fails { oci.Invalid } {
+    let docs: Vec<Heredoc> = []
+    if !body.contains("<<") || body.starts_with("[") { return docs }
+    let quote: u8 = 0
+    let arithmetic: u64 = 0
+    let i: u64 = 0
+    while i < body.len() {
+        let c = body.byte(i)
+        i += 1
+        if c == '\\' && quote != 39 { i += 1; continue }
+        if quote != 0 {
+            if c == quote { quote = 0 }
+            continue
+        }
+        if c == 39 || c == '"' || c == '`' { quote = c; continue }
+        if c == '(' && i < body.len() && body.byte(i) == '(' { arithmetic += 2; i += 1; continue }
+        if arithmetic > 0 {
+            if c == '(' { arithmetic += 1 }
+            if c == ')' { arithmetic -= 1 }
+            continue
+        }
+        if c == '#' && (i == 1 || body.byte(i-2) == ' ' || body.byte(i-2) == '\t') { break }
+        if c != '<' || i >= body.len() || body.byte(i) != '<' { continue }
+        let start = i - 1
+        i += 1
+        if i < body.len() && body.byte(i) == '<' { i += 1; continue }
+        let strip = i < body.len() && body.byte(i) == '-'
+        if strip { i += 1 }
+        while i < body.len() && (body.byte(i) == ' ' || body.byte(i) == '\t') { i += 1 }
+        let begin = i
+        while i < body.len() {
+            let b = body.byte(i)
+            if b == '\\' && quote != 39 && i + 1 < body.len() { i += 2; continue }
+            if quote != 0 {
+                if b == quote { quote = 0 }
+            } else if b == 39 || b == '"' { quote = b }
+            else if b == ' ' || b == '\t' || b == ';' || b == '|' || b == '&' || b == '<' || b == '>' { break }
+            i += 1
+        }
+        let token = body[begin..i]
+        let names = words_of(token, Map.new())?
+        if names.len() != 1 || names[0] == "" || token.contains("$$") {
+            fail oci.Invalid { why: "line $line: invalid heredoc delimiter" }
+        }
+        let doc = Heredoc { start, end: i, name: names[0].clone(), expand: token == names[0] }
+        loop {
+            if line >= lines.len() { fail oci.Invalid { why: "unterminated heredoc: ${doc.name}" } }
+            let raw = lines[line]
+            line += 1
+            let offset: u64 = 0
+            while strip && offset < raw.len() && raw.byte(offset) == '\t' { offset += 1 }
+            let end = raw.len()
+            if end > offset && raw.ends_with("\r") { end -= 1 }
+            let part = raw[offset..end]
+            if part == doc.name { break }
+            doc.data.push(part)
+            doc.data.push("\n")
+        }
+        docs.push(move doc)
+    }
+    docs
+}
+
+// Preserve shell redirections verbatim. A bare <<EOF instead supplies a
+// script, so encode argv explicitly even for scripts starting with '['.
+fn run_body(s: Stage, step: Step) -> str fails { oci.Invalid } {
+    if step.docs.len() == 0 { return step.body.clone() }
+    let first = step.docs[0]
+    let prefix = step.body[0..first.start]
+    let bare = step.docs.len() == 1 && first.end == step.body.len()
+    for word in prefix.split_whitespace() {
+        if !word.starts_with("--") { bare = false }
+    }
+    if bare {
+        if first.data.starts_with("#!") {
+            let line = first.data.split_once("\n") ?? fail oci.Invalid { why: "invalid shebang" }
+            let interpreter = line.before[2..line.before.len()].trim()
+            if !interpreter.starts_with("/") { fail oci.Invalid { why: "expected absolute heredoc interpreter" } }
+            let marker = "BPACK_${sha(first.data)}"
+            let script = "$interpreter <<'$marker'\n${first.data}$marker\n"
+            let argv: Vec<str> = ["/bin/sh", "-c", script]
+            return "$prefix${std.json.encode(argv)}"
+        }
+        return "$prefix${std.json.encode(shell_command(s, first.data)?)}"
+    }
+    let script = step.body.clone()
+    script.push("\n")
+    for doc in step.docs { script.push("${doc.data}${doc.name}\n") }
+    script
+}
+
+fn copy_inline(ws: Workspace, mut s: Stage, step: Step)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { oci.Invalid, std.sys.IoError }
+{
+    let vars = variable_map(stage_env(s)?)
+    let flags = step.body[0..step.docs[0].start]
+    for flag in flags.split_whitespace() {
+        if !flag.starts_with("--chmod=") && !flag.starts_with("--chown=") {
+            fail oci.Invalid { why: "expected only COPY flags before heredoc" }
+        }
+    }
+    // Keep inline sources separate from the context and its ignore rules.
+    let root = temp_root(ws.temp)?
+    defer { let _ = try std.sys.Fs.remove_tree(root) }
+    let args: Vec<str> = []
+    let at = step.docs[0].start
+    for doc in step.docs {
+        oci.check_name(doc.name)?
+        if step.body[at..doc.start].trim() != "" || args.contains(doc.name) || doc.name.contains("/") ||
+            doc.name.contains("*") || doc.name.contains("?") || doc.name.contains("[") {
+            fail oci.Invalid { why: "invalid inline COPY source: ${doc.name}" }
+        }
+        let text = if doc.expand { std.text.join(expand_words(doc.data, vars, true)?, "") } else { doc.data.clone() }
+        std.sys.Fs.write("$root/${doc.name}", std.bytes.of_str(text))?
+        args.push(doc.name.clone())
+        at = doc.end
+    }
+    let dest = words_of(step.body[at..step.body.len()], vars)?
+    if dest.len() != 1 { fail oci.Invalid { why: "expected one inline COPY destination" } }
+    args.push(dest[0].clone())
+    copy_step_layer(ws, mut s, root, [], "--chmod=0644 $flags${std.json.encode(args)}")?
+}
+
+fn archive_header(data: [u8]) -> bool {
+    if data.len() >= 2 && data[0] == 31 && data[1] == 139 { return true }
+    if data.len() >= 3 && data[0] == 'B' && data[1] == 'Z' && data[2] == 'h' { return true }
+    if data.len() >= 4 && data[0] == 253 && data[1] == '7' && data[2] == 'z' && data[3] == 'X' { return true }
+    if data.len() >= 4 && data[0] == 40 && data[1] == 181 && data[2] == 47 && data[3] == 253 { return true }
+    if data.len() < 512 { return false }
+    if data.len() >= 1024 {
+        let zero = true
+        for i in 0..1024 {
+            if data[i] != 0 { zero = false; break }
+        }
+        if zero { return true }
+    }
+    let reader = tar.Reader.new()
+    reader.push(data)
+    (try reader.next()) is .Ok(.Entry(_))
+}
+
+fn check_add(context: str, rules: Vec<Rule>, s: Stage, body: str)
+    needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError }
+{
+    let tail = body.clone()
+    while tail.starts_with("--") {
+        if tail.starts_with("--from=") { fail oci.Invalid { why: "ADD does not support --from" } }
+        let pair = tail.split_once(" ") ?? fail oci.Invalid { why: "incomplete ADD" }
+        tail = pair.after.trim()
+    }
+    let args = if tail.starts_with("[") { strings_of(tail)? } else { words_of(tail, variable_map(stage_env(s)?))? }
+    if args.len() < 2 { fail oci.Invalid { why: "ADD requires sources and destination" } }
+    for i in 0..(args.len()-1) {
+        if args[i].contains("://") || args[i].starts_with("git@") { fail oci.Invalid { why: "remote ADD unsupported" } }
+        for name in sources(context, args[i])? {
+            if excluded(rules, name)? { continue }
+            let path = below(context, name)?
+            if !(std.sys.Fs.stat(path)?.kind is .File) { continue }
+            let fd = std.sys.Fs.open(path, .Read)?
+            defer { let _ = try std.sys.Fs.close(move fd) }
+            let buf = std.bytes.Bytes.with_capacity(1024)
+            while buf.len() < 1024 && std.sys.Fs.read_some(fd, mut buf)? != 0 {}
+            if archive_header(buf.view_of()) {
+                fail oci.Invalid { why: "ADD archive extraction unsupported: $name; use COPY to keep the archive intact" }
+            }
+        }
+    }
+}

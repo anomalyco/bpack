@@ -1,0 +1,58 @@
+namespace oci
+
+test "binary executable matches a reference USTAR layer and both archive indices" {
+    let opts = Options { tag: full_name("demo:v1")?, cwd: "/bin", arch: "arm64" }
+    opts.owners.insert("bin/app", Owner { uid: 123, gid: 45 })
+    let bundle = build(opts, [File { path: "/bin/app", mode: 493, data: [0, 255, 42] }])?
+    let Bundle { image, layer, archive } = move bundle
+    // Python tarfile USTAR: bin/ and bin/app, one data block, two end blocks.
+    assert layer.len() == 2560
+    assert image.id == "a166c735c740285e11f2f5dde6d131e11865c557100204fc356deb71f10cb856"
+    assert image.config.contains("\"architecture\":\"arm64\"")
+    assert image.config.contains("sha256:${image.id}")
+    assert image.manifest.contains("sha256:${image.cid}")
+    assert image.manifest.contains("sha256:${image.id}")
+    let prefix = archive_header(opts, layer, image)?
+    let start = prefix.len()
+    assert archive.len() == start + layer.len() + 1024
+    assert std.bytes.eq(archive.view_of()[0..start], prefix.view_of())
+    assert std.bytes.eq(archive.view_of()[start..start + layer.len()], layer.view_of())
+    let name = "blobs/sha256/${image.id}"
+    assert std.bytes.eq(prefix.view_of()[start - 512..start - 512 + name.len()], name)
+    assert std.bytes.eq(prefix.view_of()[1024..1034], "index.json")
+    assert std.bytes.eq(prefix.view_of()[2048..2061], "manifest.json")
+    for i in start + layer.len()..archive.len() { assert archive.view_of()[i] == 0 }
+}
+
+test "copies use relative destinations and overlap on component boundaries" {
+    validate(Options {})?
+    let opts = Options {}
+    opts.copies.push(std.text.Pair { before: "a", after: "bin" })
+    opts.copies.push(std.text.Pair { before: "b", after: "binary" })
+    validate(opts)?
+    for dst in ["bin", "bin/app", "", "/abs", "a/../b", "a//b", ".wh.hidden"] {
+        opts.copies[1].after = dst.clone()
+        assert (try validate(opts)) is .Err
+    }
+    opts.copies[0].after = "bin/app"
+    opts.copies[1].after = "bin"
+    assert (try validate(opts)) is .Err
+    assert (try validate(Options { copies: [std.text.Pair { before: "", after: "x" }] })) is .Err
+    assert (try validate(Options { arch: "unknown" })) is .Err
+    assert (try validate(Options { cwd: "relative" })) is .Err
+    assert (try validate(Options { volume: "/a/.." })) is .Err
+}
+
+test "files cannot shadow directories, WORKDIR or one another" {
+    let truncated = "/app"
+    truncated.push_byte(0)
+    truncated.push("other")
+    assert (try image_path(truncated)) is .Err
+    let files: Vec<File> = [File { path: "/a", data: [] }, File { path: "/a/b", data: [] }]
+    assert (try pack(Options {}, files)) is .Err
+    files[0].path = "/a/b"
+    assert (try pack(Options {}, files)) is .Err
+    files[1].path = "/a"
+    assert (try pack(Options {}, files)) is .Err
+    assert (try pack(Options { cwd: "/x/y" }, [File { path: "/x", data: [] }])) is .Err
+}

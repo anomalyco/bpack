@@ -1,0 +1,64 @@
+namespace oci
+
+pub fn digest(data: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(data)) }
+
+pub fn descriptor(kind: str, hash: str, size: u64) -> str {
+    "{\"mediaType\":\"application/vnd.oci.image.$kind\",\"digest\":\"sha256:$hash\",\"size\":$size}"
+}
+
+pub fn text(mut out: Vec<u8>, name: str, value: str) fails { Invalid } {
+    header(mut out, Entry { path: name.clone(), size: value.len() }, [])?
+    out.push_bytes(value)
+    pad(mut out)
+}
+
+pub struct Image { id: str, config: str, cid: str, manifest: str, mid: str }
+
+/// The layer is uncompressed, so its transport digest and rootfs diff ID coincide.
+pub fn describe(opts: Options, layer: Vec<u8>) -> Image {
+    let id = digest(layer.view_of())
+    let env = std.json.encode(opts.env)
+    let entry = std.json.encode(opts.entry)
+    let cmd = std.json.encode(opts.args)
+    let cwd = std.json.encode(opts.cwd)
+    let extra = ""
+    if opts.user != "" { extra.push(",\"User\":${std.json.encode(opts.user)}") }
+    if opts.signal != "" { extra.push(",\"StopSignal\":${std.json.encode(opts.signal)}") }
+    if opts.port != "" { extra.push(",\"ExposedPorts\":{${std.json.encode(opts.port)}:{}}") }
+    if opts.volume != "" { extra.push(",\"Volumes\":{${std.json.encode(opts.volume)}:{}}") }
+    let config = "{\"architecture\":\"${opts.arch}\",\"os\":\"linux\",\"config\":{\"Env\":$env,\"Entrypoint\":$entry,\"Cmd\":$cmd,\"WorkingDir\":$cwd$extra},\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[\"sha256:$id\"]}}"
+    let config_bytes = std.bytes.of_str(config)
+    let cid = digest(config_bytes.view_of())
+    let cfg = descriptor("config.v1+json", cid, config.len())
+    let blob = descriptor("layer.v1.tar", id, layer.len())
+    let manifest = "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":$cfg,\"layers\":[$blob]}"
+    let manifest_bytes = std.bytes.of_str(manifest)
+    let mid = digest(manifest_bytes.view_of())
+    Image { id, config, cid, manifest, mid }
+}
+
+pub const LAYOUT: str = "{\"imageLayoutVersion\":\"1.0.0\"}"
+
+pub fn image_index(name: str, mid: str, size: u64) -> str {
+    let tag = std.json.encode(name)
+    let parts = name.split(":")
+    let short = std.json.encode(parts[parts.len() - 1])
+    "{\"schemaVersion\":2,\"manifests\":[{\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"digest\":\"sha256:$mid\",\"size\":$size,\"annotations\":{\"org.opencontainers.image.ref.name\":$short,\"io.containerd.image.name\":$tag}}]}"
+}
+
+/// OCI and Docker indices, config and manifest, through the layer tar header.
+/// Append the complete layer bytes and finish_tar to stream the archive.
+pub fn archive_header(opts: Options, layer: Vec<u8>, image: Image) -> Vec<u8> fails { Invalid } {
+    let name = if opts.tag == "" { "docker.io/library/untagged:${image.cid}" } else { full_name(opts.tag)? }
+    let tag = std.json.encode(name)
+    let index = image_index(name, image.mid, image.manifest.len())
+    let docker = "[{\"Config\":\"blobs/sha256/${image.cid}\",\"RepoTags\":[$tag],\"Layers\":[\"blobs/sha256/${image.id}\"]}]"
+    let out: Vec<u8> = []
+    text(mut out, "oci-layout", LAYOUT)?
+    text(mut out, "index.json", index)?
+    text(mut out, "manifest.json", docker)?
+    text(mut out, "blobs/sha256/${image.mid}", image.manifest)?
+    text(mut out, "blobs/sha256/${image.cid}", image.config)?
+    header(mut out, Entry { path: "blobs/sha256/${image.id}", size: layer.len() }, [])?
+    out
+}

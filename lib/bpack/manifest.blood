@@ -1,0 +1,96 @@
+namespace bpack
+
+fn manifest_schema(doc: std.json.Value) fails { oci.Invalid } {
+    if std.json.encode(field(doc, "schemaVersion")?) != "2" {
+        fail oci.Invalid { why: "expected schemaVersion 2" }
+    }
+}
+
+fn manifest_source(dir: str) -> Blob needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    let path = "$dir/index.json"
+    if !(std.sys.Fs.stat(path)?.kind is .File) { fail oci.Invalid { why: "invalid index: $path" } }
+    let raw = std.sys.Fs.read(path)?
+    let index = json(raw.view_of())?
+    manifest_schema(index)?
+    let entries = field(index, "manifests")?
+    let .List { items } = entries else { fail oci.Invalid { why: "invalid manifests" } }
+    if items.len() != 1 { fail oci.Invalid { why: "expected one image manifest in $dir" } }
+    let d = blob_info(items.get(0))?
+    if d.media != MANIFEST_TYPE { fail oci.Invalid { why: "expected an OCI image manifest in $dir" } }
+    d
+}
+
+fn manifest_copy(src: str, dst: str, d: Blob) -> Vec<u8>
+    needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError }
+{
+    let path = blob_path(src, d.id)
+    let st = std.sys.Fs.stat(path)?
+    if !(st.kind is .File) || st.len != d.size { fail oci.Invalid { why: "invalid content: $path" } }
+    let data = verified(path, d)?
+    std.sys.Fs.write(blob_path(dst, d.id), data)?
+    data
+}
+
+fn platform_part(config: std.json.Value, key: str) -> str fails { oci.Invalid } {
+    let value = string_field(config, key)?
+    if !oci.repository_part(value) { fail oci.Invalid { why: "invalid platform $key" } }
+    value
+}
+
+fn manifest_add(src: str, dst: str, mut entries: Vec<oci.PlatformManifest>)
+    needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError }
+{
+    let d = manifest_source(src)?
+    let data = manifest_copy(src, dst, d)?
+    let manifest = json(data.view_of())?
+    manifest_schema(manifest)?
+    if (try manifest.get("mediaType")) is .Ok(media) && std.json.encode(media) != std.json.encode(MANIFEST_TYPE) {
+        fail oci.Invalid { why: "inconsistent manifest media type" }
+    }
+    let cfg = blob_info(field(manifest, "config")?)?
+    if cfg.media != CONFIG_TYPE { fail oci.Invalid { why: "expected an OCI image config" } }
+    let raw = manifest_copy(src, dst, cfg)?
+    let config = json(raw.view_of())?
+    let os = platform_part(config, "os")?
+    let arch = platform_part(config, "architecture")?
+    let variant = if (try config.get("variant")) is .Ok { platform_part(config, "variant")? } else { "" }
+    let layers = field(manifest, "layers")?
+    let .List { items } = layers else { fail oci.Invalid { why: "invalid layers" } }
+    for i in 0..items.len() {
+        let layer = blob_info(items.get(i))?
+        let _ = manifest_copy(src, dst, layer)?
+    }
+    let text = std.text.from_utf8_slice(data.view_of()) ?? fail oci.Invalid { why: "invalid manifest encoding" }
+    entries.push(oci.PlatformManifest { os, arch, variant, manifest: move text })
+}
+
+/// SystemFs.write atomically replaces each file. Publish the tag pointer last:
+/// previously referenced blobs remain readable throughout a replacement.
+pub fn manifest_create(store: str, target: str, sources: Vec<str>) -> str
+    needs { std.os.Libc, std.sys.Fs } fails { oci.Invalid, std.sys.IoError }
+{
+    let lock = store_lock(store, .Shared)?
+    defer std.os.close_quiet(move lock)
+    if sources.len() == 0 { fail oci.Invalid { why: "expected at least one source image" } }
+    if oci.full_name(target)? != target { fail oci.Invalid { why: "expected normalized target tag" } }
+    for source in sources {
+        if oci.full_name(source)? != source { fail oci.Invalid { why: "expected normalized source tag" } }
+    }
+    let dir = "$store/$target"
+    directory_chain(store, "$target/blobs/sha256/blob", true)?
+    let entries: Vec<oci.PlatformManifest> = []
+    for source in sources {
+        directory_chain(store, "$source/blobs/sha256/blob", false)?
+        manifest_add("$store/$source", dir, mut entries)?
+    }
+    let index = oci.index(entries)?
+    let id = sha(index)
+    let parts = target.split(":")
+    let short = parts[parts.len() - 1]
+    let annotations = "{\"org.opencontainers.image.ref.name\":\"$short\",\"io.containerd.image.name\":\"$target\"}"
+    let root = "{\"schemaVersion\":2,\"manifests\":[{\"mediaType\":\"${oci.INDEX_TYPE}\",\"digest\":\"sha256:$id\",\"size\":${index.len()},\"annotations\":$annotations}]}"
+    std.sys.Fs.write(blob_path(dir, id), std.bytes.of_str(index))?
+    std.sys.Fs.write("$dir/oci-layout", std.bytes.of_str(oci.LAYOUT))?
+    std.sys.Fs.write("$dir/index.json", std.bytes.of_str(root))?
+    "sha256:$id"
+}

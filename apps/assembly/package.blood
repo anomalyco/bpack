@@ -1,8 +1,0 @@
-Package {
-    name: "assembly"
-    version: "0.1.0"
-    src: "."
-    entry: "assembly.main"
-    ffi: .Some { value: Ffi { symbols: ["llistxattr", "lgetxattr", "res_query", "read", "write", "socketpair", "fork", "waitpid", "execvp", "_exit", "unshare", "mount", "syscall", "umount2", "chdir", "dup2", "clearenv", "setenv", "getuid", "getgid", "sethostname", "prctl", "socket", "ioctl", "close", "chmod", "lchown", "symlink", "link"] } }
-    deps: [Dep { name: "http", allow_ffi: true }, Dep { name: "tls", allow_ffi: true }, Dep { name: "tar" }]
-}

@@ -1,0 +1,86 @@
+namespace bpack
+
+struct CacheMount {
+    key: str
+    target: str
+    locked: bool
+}
+
+fn add_cache_mount(mut mounts: Vec<CacheMount>, spec: str, env: Vec<str>) fails { oci.Invalid } {
+    let fields = words_of(spec, variable_map(env))?
+    if fields.len() != 1 { fail oci.Invalid { why: "invalid RUN mount" } }
+    let options: Map<str,str> = Map.new()
+    for field in fields[0].split(",") {
+        let pair = field.split_once("=") ?? fail oci.Invalid { why: "invalid mount option: $field" }
+        let key = pair.before
+        if key == "dst" || key == "destination" { key = "target" }
+        if (key != "type" && key != "id" && key != "target" && key != "sharing") ||
+            pair.after == "" || options.contains(key) { fail oci.Invalid { why: "invalid mount option: $field" } }
+        options.insert(key.clone(), pair.after.clone())
+    }
+    if (options.get("type") ?? "") != "cache" { fail oci.Invalid { why: "expected --mount=type=cache" } }
+    let target = options.get("target") ?? fail oci.Invalid { why: "missing cache target" }
+    target = std.text.strip_suffix(target, "/") ?? target.clone()
+    let rel = oci.image_path(target)?
+    if rel == "" || rel == "proc" || rel.starts_with("proc/") || rel == "dev" || rel.starts_with("dev/") {
+        fail oci.Invalid { why: "invalid cache target: $target" }
+    }
+    for other in mounts {
+        if rel == other.target || rel.starts_with("${other.target}/") || other.target.starts_with("$rel/") {
+            fail oci.Invalid { why: "overlapping cache targets: $target" }
+        }
+    }
+    let sharing = options.get("sharing") ?? "shared"
+    if sharing != "shared" && sharing != "locked" { fail oci.Invalid { why: "unsupported cache sharing: $sharing" } }
+    let id = options.get("id") ?? target.clone()
+    mounts.push(CacheMount { key: sha(id), target: rel, locked: sharing == "locked" })
+}
+
+/// Keep locks outside writable trees. Acquire each ID once, in a stable
+/// order even when two Dockerfiles list the same caches in opposite orders.
+fn lock_caches(base: str, mounts: Vec<CacheMount>, mut locks: Vec<i32>)
+    needs { std.sys.Fs, std.os.Libc } fails { oci.Invalid, std.sys.IoError }
+{
+    if mounts.len() == 0 { return }
+    std.sys.Fs.make_dir_all(base)?
+    let modes: Map<str,bool> = Map.new()
+    for m in mounts {
+        if m.locked || !modes.contains(m.key) { modes.insert(m.key.clone(), m.locked) }
+    }
+    let keys = modes.keys()
+    keys.sort()
+    for key in keys {
+        let path = "$base/$key"
+        let flags = std.os.O_RDWR | std.os.O_CREAT | std.os.O_CLOEXEC | std.os.o_nofollow()
+        let fd = std.os.open("$path.lock", flags, 384) ?? fail oci.Invalid { why: "cannot open cache lock" }
+        let mode = if modes.get(key) ?? false { std.os.FlockMode.Exclusive } else { std.os.FlockMode.Shared }
+        let result = try std.os.flock(fd, mode)
+        locks.push(std.os.into_raw(move fd))
+        if result is .Err(e) { fail oci.Invalid { why: "cannot lock cache: errno ${e.code}" } }
+        std.sys.Fs.make_dir_all(path)?
+        if !(std.sys.Fs.stat(path)?.kind is .Dir) { fail oci.Invalid { why: "invalid cache directory" } }
+    }
+}
+
+fn close_caches(locks: Vec<i32>) needs { LinuxBuild } {
+    for fd in locks { let _ = LinuxBuild.close(fd) }
+}
+
+/// Check every component without following symlinks, including after RUN:
+/// a command can rename a mount's parent and replace it with a symlink.
+fn cache_points(root: str, mounts: Vec<CacheMount>, mut created: Vec<str>, setup: bool)
+    needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError }
+{
+    for m in mounts {
+        let path = root.clone()
+        for part in m.target.split("/") {
+            path.push("/$part")
+            if setup && !std.sys.Fs.exists(path)? {
+                std.sys.Fs.create_dir_mode(path, 493)?
+                created.push(path.clone())
+            } else if !(std.sys.Fs.stat(path)?.kind is .Dir) {
+                fail oci.Invalid { why: "invalid cache mount point: /${m.target}" }
+            }
+        }
+    }
+}

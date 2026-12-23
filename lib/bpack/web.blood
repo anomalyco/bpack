@@ -1,0 +1,72 @@
+namespace bpack
+
+fn registry_header(headers: http.ClientHeaders, name: str) -> str {
+    headers.get(name) ?? ""
+}
+
+fn registry_url(text: str) -> http.Url fails { oci.Invalid } {
+    http.parse_url(text) ?? fail oci.Invalid { why: "invalid registry URL" }
+}
+
+/// Only HTTPS reads follow redirects. Redirect middleware strips credentials on
+/// origin changes. Never include signed URLs or token query parameters in errors.
+priv fn request(local: bool, req: http.ClientRequest, follow_redirects: bool) -> http.ClientResponse
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { oci.Invalid }
+{
+    let cfg = http.ClientFetchConfig { allow_http: local, allow_private_ips: local }
+    provide { http.ClientFetch(cfg) } {
+        if follow_redirects {
+            http.execute_with_redirects(req, http.RedirectConfig {}) ?? fail oci.Invalid { why: "registry transport failed" }
+        } else {
+            http.Client.execute(req) ?? fail oci.Invalid { why: "registry transport failed" }
+        }
+    }
+}
+
+priv fn set_headers(mut req: http.ClientRequest, headers: str) fails { oci.Invalid } {
+    for line in headers.split("\r\n") {
+        if line == "" { continue }
+        let pair = line.split_once(":") ?? fail oci.Invalid { why: "invalid registry header" }
+        req.headers.set(pair.before.trim(), pair.after.trim()) ?? fail oci.Invalid { why: "invalid registry header" }
+    }
+}
+
+fn registry_request(mut r: Registry, method: http.Method, url: str, headers: str, move body: http.ClientBody, cap: u64) -> http.ClientResponse
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { oci.Invalid }
+{
+    let origin = registry_url(r.endpoint)?
+    if !http.same_origin(origin, registry_url(url)?) { fail oci.Invalid { why: "registry origin changed" } }
+    let local = origin.scheme is .Http
+    let follow = !local && (method is .Get || method is .Head)
+    let timeout = http.ClientTimeout { connect_ms: 30_000, headers_ms: 300_000, total_ms: 300_000, idle_ms: 300_000 }
+    let tried = false
+    loop {
+        let req = http.ClientRequest {
+            method,
+            url: url.clone(),
+            body: body.clone(),
+            timeout,
+            max_response_bytes: cap,
+        }
+        set_headers(mut req, headers)?
+        if r.token != "" {
+            req.headers.set("Authorization", r.token) ?? fail oci.Invalid { why: "invalid registry token" }
+        }
+        let reply = request(local, req, follow)?
+        if reply.status != 401 || tried { return reply }
+        if !http.same_origin(origin, registry_url(reply.url)?) {
+            fail oci.Invalid { why: "refusing redirected registry challenge" }
+        }
+        r.token = authorize(r, reply.headers)?
+        tried = true
+    }
+}
+
+fn check_digest(headers: http.ClientHeaders, id: str) -> bool fails { oci.Invalid } {
+    let got = registry_header(headers, "Docker-Content-Digest")
+    if got == "" { return false }
+    if got != "sha256:$id" { fail oci.Invalid { why: "registry digest mismatch" } }
+    true
+}

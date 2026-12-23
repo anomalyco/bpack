@@ -1,0 +1,269 @@
+namespace bpack_cli
+
+const USAGE: str = "usage: bpack -t repo:tag [--arch amd64|arm64] [--env KEY=VALUE] [--workdir /path] [--owner /path=uid:gid] [--user USER] [--volume /path] [--expose PORT] [--stop-signal SIGNAL] [--entrypoint /file] --copy source:/destination ... [-- args...] > image.tar"
+const BUILD_HELP: str = "usage: bpack build (alias: bud) [-t IMAGE]... [--authfile FILE] [--ignorefile FILE] [--label KEY=VALUE] [--iidfile FILE] [--push [--digestfile FILE]] [-f FILE] [--platform linux/amd64|linux/arm64] [--network none|default] [--pull] [--no-cache] [--build-arg KEY=VALUE] [--target STAGE] [-o type=oci,dest=FILE] CONTEXT\nDefaults: Containerfile before Dockerfile; local OCI layout under BPACK_STORE or XDG_DATA_HOME/bpack/images. Use dest=- for an archive on stdout.\nRUN uses Linux user and mount namespaces. --native limits builds to Blood scratch assembly."
+
+fn parse(words: Vec<str>) -> oci.Options fails { oci.Invalid } {
+    let opts = oci.Options {}
+    let i: u64 = 0
+    while i < words.len() {
+        let flag = words[i]
+        if flag == "--" {
+            for j in i + 1..words.len() { opts.args.push(words[j].clone()) }
+            break
+        }
+        if i + 1 >= words.len() { fail oci.Invalid { why: "missing value for $flag" } }
+        let value = words[i + 1]
+        if flag == "-t" { opts.tag = oci.full_name(value)? }
+        else if flag == "--arch" {
+            opts.arch = value.clone()
+        } else if flag == "--env" {
+            oci.environment(mut opts.env, value)?
+        } else if flag == "--owner" {
+            let item = value.split_once("=") ?? fail oci.Invalid { why: "expected /path=uid:gid" }
+            let path = oci.image_path(item.before)?
+            let ids = item.after.split_once(":") ?? fail oci.Invalid { why: "expected uid:gid" }
+            let owner = oci.Owner { uid: oci.number(ids.before, 4294967294)?, gid: oci.number(ids.after, 4294967294)? }
+            if opts.owners.contains(path) { fail oci.Invalid { why: "duplicate owner: $path" } }
+            opts.owners.insert(move path, owner)
+        } else if flag == "--user" {
+            opts.user = value.clone()
+        } else if flag == "--volume" {
+            opts.volume = value.clone()
+        } else if flag == "--expose" {
+            let port = oci.number(value, 65535)?
+            if port == 0 { fail oci.Invalid { why: "port zero" } }
+            opts.port = "$port/tcp"
+        } else if flag == "--stop-signal" {
+            opts.signal = value.clone()
+        } else if flag == "--workdir" {
+            opts.cwd = value.clone()
+        } else if flag == "--entrypoint" {
+            opts.entry = [value.clone()]
+        } else if flag == "--copy" {
+            let pair = value.split_once(":/") ?? fail oci.Invalid { why: "expected source:/destination" }
+            opts.copies.push(move pair)
+        } else { fail oci.Invalid { why: "unknown option: $flag" } }
+        i += 2
+    }
+    if opts.tag == "" || opts.copies.len() == 0 { fail oci.Invalid { why: USAGE } }
+    opts
+}
+
+const PUSH_HELP: str = "usage: bpack push [--authfile FILE] [--digestfile FILE] SOURCE [TARGET]\nPush targets must include a registry hostname. --authfile defaults to REGISTRY_AUTH_FILE."
+const IMAGE_HELP: str = "usage: bpack images\n       bpack inspect NAME\n       bpack tag SOURCE TARGET\n       bpack rmi NAME...\n       bpack prune [--dry-run]\n       bpack manifest create NAME SOURCE..."
+
+struct BuildOutput {
+    tags: Vec<str> = []
+    targets: Vec<str> = []
+    iidfile: str = ""
+    digestfile: str = ""
+    publish: bool = false
+}
+
+fn option(words: Vec<str>, mut i: u64) -> std.text.Pair fails { oci.Invalid } {
+    let token = words[i]
+    i += 1
+    if (try token.split_once("=")) is .Ok(pair) {
+        if pair.after == "" { fail oci.Invalid { why: "empty value for ${pair.before}" } }
+        return std.text.Pair { before: pair.before.clone(), after: pair.after.clone() }
+    }
+    if i == words.len() || words[i] == "" { fail oci.Invalid { why: "missing value for $token" } }
+    i += 1
+    std.text.Pair { before: token.clone(), after: words[i - 1].clone() }
+}
+
+// Check the original spelling before normalization can supply docker.io.
+fn push_name(value: str) -> str fails { oci.Invalid } {
+    if value.starts_with("http://127.0.0.1:") { return bpack.registry_name(value)? }
+    let host = value.split_once("/") ?? fail oci.Invalid { why: "push target must include a registry hostname: $value" }
+    if host.before != "localhost" && !host.before.contains(".") && !host.before.contains(":") {
+        fail oci.Invalid { why: "push target must include a registry hostname: $value" }
+    }
+    bpack.image_name(value)?
+}
+
+struct Push {
+    source: str
+    target: str
+    authfile: str
+    digestfile: str
+}
+
+fn push_args(words: Vec<str>) -> Push needs { std.sys.Env } fails { oci.Invalid } {
+    let authfile = std.sys.Env.var("REGISTRY_AUTH_FILE") ?? ""
+    let digestfile = ""
+    let names: Vec<str> = []
+    let i: u64 = 1
+    while i < words.len() {
+        if !words[i].starts_with("-") {
+            names.push(words[i].clone())
+            i += 1
+            continue
+        }
+        let item = option(words, mut i)?
+        if item.before == "--authfile" { authfile = item.after.clone() }
+        else if item.before == "--digestfile" { digestfile = item.after.clone() }
+        else { fail oci.Invalid { why: PUSH_HELP } }
+    }
+    if names.len() < 1 || names.len() > 2 { fail oci.Invalid { why: PUSH_HELP } }
+    Push { source: bpack.image_name(names[0])?, target: push_name(names[names.len() - 1])?, authfile, digestfile }
+}
+
+fn line(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let bytes = std.bytes.of_str("$text\n")
+    std.sys.Stdio.write_out(bytes.view_of())?
+}
+
+fn write_id(path: str, id: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if path != "" { std.sys.Fs.write(path, std.bytes.of_str(id))? }
+}
+
+fn build_args(words: Vec<str>, mut out: BuildOutput) -> bpack.Build needs { std.sys.Env } fails { oci.Invalid } {
+    let job = bpack.Build {}
+    job.authfile = std.sys.Env.var("REGISTRY_AUTH_FILE") ?? ""
+    let i: u64 = 1
+    while i < words.len() {
+        let token = words[i]
+        if !token.starts_with("-") {
+            if job.context != "" { fail oci.Invalid { why: BUILD_HELP } }
+            job.context = token.clone()
+            i += 1
+            continue
+        }
+        if token == "--native" { job.native = true; i += 1; continue }
+        if token == "--no-cache" { job.nocache = true; i += 1; continue }
+        if token == "--pull" { job.pull = true; i += 1; continue }
+        if token == "--push" { out.publish = true; i += 1; continue }
+        let item = option(words, mut i)?
+        let flag = item.before
+        let value = item.after
+        if flag == "-t" || flag == "--tag" {
+            out.tags.push(value.clone())
+        } else if flag == "--authfile" { job.authfile = value.clone() }
+        else if flag == "--ignorefile" { job.ignorefile = value.clone() }
+        else if flag == "--iidfile" { out.iidfile = value.clone() }
+        else if flag == "--digestfile" { out.digestfile = value.clone() }
+        else if flag == "--label" { job.labels.push(value.clone()) }
+        else if flag == "-f" || flag == "--file" {
+            job.file = value.clone()
+        } else if flag == "-o" || flag == "--output" {
+            if job.destination != "" { fail oci.Invalid { why: "choose one output" } }
+            job.destination = std.text.strip_prefix(value, "type=oci,dest=") ?? fail oci.Invalid { why: "expected type=oci,dest=FILE" }
+            if job.destination == "" || job.destination.contains(",") { fail oci.Invalid { why: "invalid OCI destination" } }
+        } else if flag == "--network" {
+            if value != "none" && value != "default" { fail oci.Invalid { why: "expected --network none or default" } }
+            job.offline = value == "none"
+        } else if flag == "--target" { job.target = value.clone() }
+        else if flag == "--build-arg" {
+            if !value.contains("=") { fail oci.Invalid { why: "expected --build-arg KEY=VALUE" } }
+            job.args.push(value.clone())
+        } else if flag == "--platform" {
+            job.arch = std.text.strip_prefix(value, "linux/") ?? fail oci.Invalid { why: "expected a Linux platform" }
+            if job.arch != "amd64" && job.arch != "arm64" { fail oci.Invalid { why: "expected linux/amd64 or linux/arm64" } }
+        } else { fail oci.Invalid { why: "unsupported build flag: $flag" } }
+    }
+    if job.context == "" { fail oci.Invalid { why: BUILD_HELP } }
+    if out.digestfile != "" && !out.publish { fail oci.Invalid { why: "--digestfile requires --push" } }
+    if out.publish && out.tags.len() == 0 { fail oci.Invalid { why: "--push requires -t REGISTRY/IMAGE" } }
+    if job.destination != "" && (out.publish || out.tags.len() > 1) {
+        fail oci.Invalid { why: "--push and multiple tags require local output" }
+    }
+    for j in 0..out.tags.len() {
+        let name = if out.publish { push_name(out.tags[j])? } else { bpack.image_name(out.tags[j])? }
+        if out.publish { out.targets.push(name.clone()) }
+        out.tags[j] = std.text.strip_prefix(name, "http://") ?? name.clone()
+    }
+    if out.tags.len() > 0 { job.tag = out.tags[0].clone() }
+    job
+}
+
+fn store_root() -> str needs { std.sys.Env } {
+    let base = std.sys.Env.var("BPACK_STORE") ?? ""
+    if base == "" {
+        let data = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+        if !data.starts_with("/") {
+            let home = std.sys.home_dir() ?? return ""
+            data = "$home/.local/share"
+        }
+        base = "$data/bpack/images"
+    }
+    base
+}
+
+fn required_store() -> str needs { std.sys.Env } fails { oci.Invalid } {
+    let store = store_root()
+    if store == "" { fail oci.Invalid { why: "set BPACK_STORE or XDG_DATA_HOME" } }
+    store
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.SystemProcess, std.os.Libc, bpack.LinuxAttrs, bpack.LinuxBuild, std.sys.Net.Live, std.sys.Clock.Live, std.sys.Random.Live, std.sys.Poll.Live, std.sys.TlsRoots.Live, bpack.DNS, bpack.RegistryDNS } {
+        std.sys.Process.ignore_sigpipe()
+        let words = std.os.args()
+        let cmd = if words.len() == 0 { "" } else { words[0].clone() }
+        if cmd == "--help" {
+            std.sys.Stdio.eprintln("$BUILD_HELP\n$IMAGE_HELP\n$PUSH_HELP\n$USAGE")
+            return 0
+        }
+        if words.len() == 2 && words[1] == "--help" && !cmd.starts_with("-") {
+            if cmd == "build" || cmd == "bud" { std.sys.Stdio.eprintln(BUILD_HELP) }
+            else if cmd == "push" { std.sys.Stdio.eprintln(PUSH_HELP) }
+            else { std.sys.Stdio.eprintln(IMAGE_HELP) }
+            return 0
+        }
+        try {
+            if cmd == "build" || cmd == "bud" {
+                let out = BuildOutput {}
+                let job = build_args(words, mut out)?
+                let local = job.destination == ""
+                let store = if local { required_store()? } else { store_root() }
+                job.store = store.clone()
+                let authfile = job.authfile.clone()
+                let receipt = bpack.build(move job)?
+                if local { std.sys.Stdio.eprintln("OCI layout: ${receipt.location}") }
+                if out.tags.len() > 1 {
+                    for i in 1..out.tags.len() {
+                        if out.tags[i] != out.tags[0] { bpack.tag(store, out.tags[0], out.tags[i])? }
+                    }
+                }
+                write_id(out.iidfile, receipt.config)?
+                if out.publish {
+                    let digest = ""
+                    for i in 0..out.tags.len() { digest = bpack.push(store, out.tags[i], out.targets[i], authfile)? }
+                    write_id(out.digestfile, digest)?
+                    std.sys.Stdio.eprintln(digest)
+                }
+            } else if cmd == "push" {
+                let args = push_args(words)?
+                let digest = bpack.push(required_store()?, args.source, args.target, args.authfile)?
+                write_id(args.digestfile, digest)?
+                line(digest)?
+            } else if cmd == "images" && words.len() == 1 {
+                let names = bpack.images(required_store()?)?
+                for name in names { line(name)? }
+            } else if cmd == "inspect" && words.len() == 2 {
+                line(bpack.inspect(required_store()?, bpack.image_name(words[1])?)?)?
+            } else if cmd == "tag" && words.len() == 3 {
+                bpack.tag(required_store()?, bpack.image_name(words[1])?, bpack.image_name(words[2])?)?
+            } else if cmd == "rmi" && words.len() >= 2 {
+                let store = required_store()?
+                for i in 1..words.len() { bpack.remove_image(store, bpack.image_name(words[i])?)? }
+            } else if cmd == "prune" && (words.len() == 1 || (words.len() == 2 && words[1] == "--dry-run")) {
+                let paths = bpack.prune(required_store()?, words.len() == 2)?
+                for path in paths { line(path)? }
+            } else if cmd == "manifest" && words.len() >= 4 && words[1] == "create" {
+                let sources: Vec<str> = []
+                for i in 3..words.len() { sources.push(bpack.image_name(words[i])?) }
+                line(bpack.manifest_create(required_store()?, bpack.image_name(words[2])?, sources)?)?
+            } else if cmd == "" || cmd.starts_with("-") {
+                let opts = parse(words)?
+                bpack.write_archive(opts)?
+            } else { fail oci.Invalid { why: IMAGE_HELP } }
+            0u8
+        } catch {
+            oci.Invalid { why } => { std.sys.Stdio.eprintln(why); 2u8 },
+            std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$path: $kind"); 1u8 },
+        }
+    }
+}

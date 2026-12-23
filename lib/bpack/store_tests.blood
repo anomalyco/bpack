@@ -1,0 +1,96 @@
+namespace bpack
+
+test "store tags a nested multi-platform index and removes only the selected name" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.os.Libc } {
+        let store = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(store) }
+        let source = "localhost:5000/team/app:dev"
+        let target = "docker.io/library/app:stable"
+        let dir = "$store/$source"
+        let layer = std.bytes.of_str("shared")
+        let refs: Vec<str> = []
+        let arches: Vec<str> = ["amd64", "arm64"]
+        for arch in arches {
+            let opts = oci.Options { tag: source.clone(), arch: arch.clone() }
+            let image = oci.describe(opts, layer)
+            store_image(opts, layer, image, dir)?
+            refs.push(oci.descriptor("manifest.v1+json", image.mid, image.manifest.len()))
+        }
+        let inner = "{\"schemaVersion\":2,\"manifests\":[${std.text.join(refs, ",")}]}"
+        put(blob_path(dir, sha(inner)), std.bytes.of_str(inner))?
+        let nested = oci.descriptor("index.v1+json", sha(inner), inner.len())
+        let root = "{\"schemaVersion\":2,\"manifests\":[$nested],\"annotations\":{\"custom\":\"keep\"}}"
+        put("$dir/index.json", std.bytes.of_str(root))?
+        tag(store, source, target)?
+        assert std.sys.Fs.read_text("$dir/index.json")? == root
+        let names = images(store)?
+        assert names.len() == 2 && names[0] == target && names[1] == source
+        remove_image(store, source)?
+        assert images(store)?.len() == 1
+        let result = json(inspect(store, target)?)?
+        assert string_field(result, "name")? == target
+        let index = field(result, "index")?
+        assert string_field(field(index, "annotations")?, "custom")? == "keep"
+        let ann = field(field(index, "manifests")?.at(0)?, "annotations")?
+        assert string_field(ann, "org.opencontainers.image.ref.name")? == "stable"
+        assert string_field(ann, "io.containerd.image.name")? == target
+        let manifests = field(result, "manifests")?
+        for i in 0..arches.len() {
+            assert string_field(field(manifests.at(i)?, "config")?, "architecture")? == arches[i]
+        }
+    }
+}
+
+test "store rejects unsafe names and a corrupt source cannot replace a working tag" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.os.Libc } {
+        let store = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(store) }
+        let source = "docker.io/library/app:dev"
+        let target = "docker.io/library/app:latest"
+        let opts = oci.Options { tag: source.clone() }
+        let layer = std.bytes.of_str("good")
+        store_image(opts, layer, oci.describe(opts, layer), "$store/$source")?
+        tag(store, source, target)?
+        let before = inspect(store, target)?
+        let bad = std.bytes.of_str("changed")
+        let image = oci.describe(opts, bad)
+        store_image(opts, bad, image, "$store/$source")?
+        std.sys.Fs.write(blob_path("$store/$source", image.id), std.bytes.of_str("invalid"))?
+        assert try { let _ = tag(store, source, target)?; false } catch {
+            oci.Invalid { .. } => true,
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+        }
+        assert try { let _ = remove_image(store, "docker.io/library/../library/app:latest")?; false } catch {
+            oci.Invalid { .. } => true,
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+        }
+        assert try { let _ = inspect(store, "app:latest")?; false } catch {
+            oci.Invalid { .. } => true,
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+        }
+        assert try { let _ = tag(store, target, "../app:latest")?; false } catch {
+            oci.Invalid { .. } => true,
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+        }
+        assert inspect(store, target)? == before
+    }
+}
+
+test "store never lists or removes a tag through a symlinked repository" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.os.Libc, LinuxBuild, std.mem.Arena } {
+        let store = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(store) }
+        let name = "docker.io/library/app:latest"
+        let opts = oci.Options { tag: name.clone() }
+        let layer = std.bytes.of_str("payload")
+        store_image(opts, layer, oci.describe(opts, layer), "$store/$name")?
+        let _ = LinuxBuild.symlink(c"library", std.ffi.CStr.from_str("$store/docker.io/alias")?)?
+        let names = images(store)?
+        assert names.len() == 1 && names[0] == name
+        assert try { remove_image(store, "docker.io/alias/app:latest")?; false } catch {
+            oci.Invalid { .. } => true,
+            std.sys.IoError { kind, path } => fail std.sys.IoError { kind, path },
+        }
+        assert std.sys.Fs.exists("$store/$name/index.json")?
+    }
+}

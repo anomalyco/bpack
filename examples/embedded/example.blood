@@ -1,0 +1,12 @@
+namespace embedded
+
+/// No runtime services, filesystem, CLI or FFI.
+pub fn example() -> oci.Bundle fails { oci.Invalid } {
+    let opts = oci.Options { tag: oci.full_name("demo:v1")? }
+    oci.build(opts, [oci.File { path: "/app/hello", data: std.bytes.of_str("hello\n") }])?
+}
+
+test "same archive as bpack -t demo:v1 --copy hello:/app/hello" {
+    let result = example()?
+    assert oci.digest(result.archive.view_of()) == "eb761d200db05db4321a00266780b4c4f3e14dfabd9d56115011dfb9e6067252"
+}

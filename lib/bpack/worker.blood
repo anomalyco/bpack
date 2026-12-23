@@ -1,0 +1,85 @@
+namespace bpack
+
+@derive(std.Json)
+enum WorkerReply {
+    Built { config: str, manifest: str, location: str },
+    Invalid { why: str },
+    Io { path: str, kind: u64 },
+    Other { path: str, code: i32 },
+}
+
+// Both ends are the same binary. Keep Other's raw code distinct from named
+// kinds, even when the code would normally map to a named kind.
+fn worker_kinds() -> Vec<std.sys.IoKind> {
+    [.NotFound, .Denied, .Exists, .NotDir, .IsDir, .Invalid, .NotEmpty, .TimedOut, .BrokenPipe, .UnexpectedEof]
+}
+
+fn worker_io(path: str, kind: std.sys.IoKind) -> WorkerReply {
+    if kind is .Other { code } { return .Other { path: path.clone(), code } }
+    let kinds = worker_kinds()
+    for i in 0..kinds.len() {
+        if kinds[i] == kind { return .Io { path: path.clone(), kind: i } }
+    }
+    .Invalid { why: "unknown build worker I/O error" }
+}
+
+fn worker_read(raw: i32) -> WorkerReply needs { std.os.Libc } fails { oci.Invalid } {
+    let fd = std.os.from_raw(raw)
+    defer std.os.close_quiet(move fd)
+    let data = std.bytes.Bytes.new()
+    let buf: [u8; 4096] = [0; 4096]
+    loop {
+        let n = std.os.read(fd, mut buf) ?? fail oci.Invalid { why: "cannot read build worker reply" }
+        if n == 0 { break }
+        data.push_bytes(buf[0..n])
+    }
+    std.json.decode_bytes<WorkerReply>(data.view_of()) ?? fail oci.Invalid { why: "invalid build worker reply" }
+}
+
+fn worker(job: Build) -> Receipt
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup }
+    fails { oci.Invalid, std.sys.IoError }
+{
+    // A private close-on-exec stream keeps receipts separate from archive stdout.
+    let fds = std.sys.PipePair { read: -1, write: -1 }
+    let _ = LinuxBuild.pair(1, 0x80001, 0, mut fds) ?? fail oci.Invalid { why: "cannot create build worker socket" }
+    let pid = try { LinuxBuild.fork()? } catch {
+        std.os.Errno { code } => {
+            let _ = LinuxBuild.close(fds.read)
+            let _ = LinuxBuild.close(fds.write)
+            fail std.sys.io_of(code, "fork build worker")
+        },
+    }
+    if pid == 0 {
+        let _ = LinuxBuild.close(fds.read)
+        let reply: WorkerReply = try {
+            let Receipt { config, manifest, location } = execute_plan(job)?
+            WorkerReply.Built { config, manifest, location }
+        } catch {
+            oci.Invalid { why } => WorkerReply.Invalid { why },
+            std.sys.IoError { path, kind } => worker_io(path, kind),
+        }
+        let sent = try std.os.write_raw_all(fds.write, std.json.encode(reply))
+        LinuxBuild.quit(if sent is .Ok { 0i32 } else { 1i32 })
+    }
+    let _ = LinuxBuild.close(fds.write)
+    // Drain before waiting so even a large diagnostic cannot block the child.
+    // Close the reader and reap this exact child even if reading fails.
+    let result = try worker_read(fds.read)
+    let status = reap(pid) ?? fail oci.Invalid { why: "cannot wait for build worker" }
+    if status != 0 { fail oci.Invalid { why: "build worker exit status $status" } }
+    let reply = match move result {
+        .Ok { value } => value,
+        .Err { error } => fail error,
+    }
+    match move reply {
+        .Built { config, manifest, location } => Receipt { config, manifest, location },
+        .Invalid { why } => fail oci.Invalid { why },
+        .Io { path, kind } => {
+            let kinds = worker_kinds()
+            if kind >= kinds.len() { fail oci.Invalid { why: "invalid build worker I/O kind" } }
+            fail std.sys.IoError { path, kind: kinds[kind] }
+        },
+        .Other { path, code } => fail std.sys.IoError { path, kind: .Other { code } },
+    }
+}
