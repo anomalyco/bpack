@@ -56,8 +56,14 @@ jobs:
           blood --no-color check --all-errors lib/oci lib/bpack apps/cli examples/embedded
           blood --no-color lint lib/oci apps/cli examples/embedded lib/bpack
 
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
       - name: Blood unit and integration tests
-        run: blood --no-color test lib/oci examples/embedded lib/bpack
+        run: blood --no-color test --show-output lib/oci examples/embedded lib/bpack
 
       - name: Build static binary
         run: |
@@ -69,12 +75,6 @@ jobs:
             exit 1
           fi
           ls -lh target/bpack
-
-      - name: Allow unprivileged user namespaces
-        run: |
-          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
 
       - name: Verify offline suites
         run: |

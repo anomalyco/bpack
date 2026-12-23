@@ -16,8 +16,8 @@ test "typed build isolates the worker and returns the published OCI digests" {
         let child = LinuxBuild.fork()?
         if child == 0 { LinuxBuild.quit(37) }
         let receipt = try { bpack.build(move job)? } catch {
-            oci.Invalid { why } => { let _ = try reap(child); fail oci.Invalid { why } },
-            std.sys.IoError { path, kind } => { let _ = try reap(child); fail std.sys.IoError { path, kind } },
+            oci.Invalid { why } => { std.sys.Stdio.eprintln("worker build invalid: $why"); let _ = try reap(child); fail oci.Invalid { why } },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("worker build io: $path: $kind"); let _ = try reap(child); fail std.sys.IoError { path, kind } },
         }
         assert reap(child)? == 37
         assert std.sys.Fs.read_link("/proc/self/ns/mnt")? == mounts
@@ -37,13 +37,13 @@ test "typed build isolates the worker and returns the published OCI digests" {
         let io = Build { context: context.clone(), store: store.clone(), ignorefile: missing.clone() }
         assert try { let _ = bpack.build(move io)?; false } catch {
             std.sys.IoError { path, kind } => path == missing && kind is .NotFound,
-            oci.Invalid { why } => fail oci.Invalid { why },
+            oci.Invalid { why } => { std.sys.Stdio.eprintln("expected IoError, got invalid: $why"); fail oci.Invalid { why } },
         }
 
         let bad = Build { context: context.clone(), store: store.clone(), target: "missing" }
         assert try { let _ = bpack.build(move bad)?; false } catch {
             oci.Invalid { why } => why == "unknown target: missing",
-            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("expected Invalid, got io: $path: $kind"); fail std.sys.IoError { path, kind } },
         }
         assert std.sys.Fs.read_link("/proc/self/ns/mnt")? == mounts
     }
