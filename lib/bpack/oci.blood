@@ -30,6 +30,7 @@ struct Workspace {
 }
 
 const TAR_TYPE: str = "application/vnd.oci.image.layer.v1.tar"
+const GZIP_TYPE: str = "application/vnd.oci.image.layer.v1.tar+gzip"
 const MANIFEST_TYPE: str = "application/vnd.oci.image.manifest.v1+json"
 const CONFIG_TYPE: str = "application/vnd.oci.image.config.v1+json"
 
@@ -108,6 +109,31 @@ fn save_layer(ws: Workspace, data: Vec<u8>) -> Blob needs { std.sys.Fs } fails {
     Blob { id: id.clone(), size: data.len(), media: TAR_TYPE, diff: id }
 }
 
+/// Compress a plain layer once. The receipt is named by the uncompressed
+/// digest, so an unchanged layer keeps its blob and its place in a registry.
+fn gzip_layer(ws: Workspace, d: Blob) -> Blob needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    if d.diff != d.id { fail oci.Invalid { why: "bad diff ID" } }
+    let receipt = "${ws.cache}/gzip/${d.diff}"
+    let hit: Option<Blob> = try gzip_receipt(ws, receipt, d.diff)
+    if hit is .Some(blob) { return blob.clone() }
+    let plain = verified(blob_path(ws.cache, d.id), d)?
+    let data = std.compress.gzip.compress(plain.view_of())
+    let id = oci.digest(data.view_of())
+    put(blob_path(ws.cache, id), data)?
+    let out = Blob { id, size: data.len(), media: GZIP_TYPE, diff: d.diff.clone() }
+    std.sys.Fs.write(receipt, std.bytes.of_str(blob_json(out)))?
+    out
+}
+
+fn gzip_receipt(ws: Workspace, path: str, diff: str) -> Blob needs { std.sys.Fs } fails { oci.Invalid, std.sys.IoError } {
+    let text = std.sys.Fs.read_text(path) ?? fail oci.Invalid { why: "no gzip receipt" }
+    let d = blob_info(json(text)?)?
+    if d.media != GZIP_TYPE { fail oci.Invalid { why: "not a gzip layer" } }
+    let _ = verified(blob_path(ws.cache, d.id), d)?
+    d.diff = diff.clone()
+    d
+}
+
 fn ancestry(s: Stage) -> str {
     let ids: Vec<str> = ["sha256:${d.diff}" for d in s.layers]
     std.json.encode(ids)
@@ -165,6 +191,11 @@ fn publish(job: Build, ws: Workspace, mut s: Stage) -> Receipt needs { std.sys.F
             labels.insert(pair.before.clone(), std.json.encode(pair.after))
         }
         s.config.insert("Labels", as_object(labels))
+    }
+    if job.gzip {
+        for i in 0..s.layers.len() {
+            if s.layers[i].media == TAR_TYPE { s.layers[i] = gzip_layer(ws, s.layers[i])? }
+        }
     }
     let image = manifest_for(s)
     let tag = if job.tag == "" { "docker.io/library/untagged:${image.cid}" } else { job.tag.clone() }

@@ -259,9 +259,9 @@ fn base_image(job: Build, ws: Workspace, name: str, arch: str) -> Stage needs { 
             let d = blob_info(items.get(i))?
             let diff = ids.at(i) ?? fail oci.Invalid { why: "missing diff ID" }
             if diff is .Str(v) { d.diff = checked_id(v)? } else { fail oci.Invalid { why: "bad diff ID" } }
-            if d.media == "application/vnd.docker.image.rootfs.diff.tar.gzip" { d.media = "$TAR_TYPE+gzip" }
+            if d.media == "application/vnd.docker.image.rootfs.diff.tar.gzip" { d.media = GZIP_TYPE }
             if d.media == "application/vnd.docker.image.rootfs.diff.tar" { d.media = TAR_TYPE }
-            if d.media != TAR_TYPE && d.media != "$TAR_TYPE+gzip" { fail oci.Invalid { why: "unsupported layer: ${d.media}" } }
+            if d.media != TAR_TYPE && d.media != GZIP_TYPE { fail oci.Invalid { why: "unsupported layer: ${d.media}" } }
             stage.layers.push(move d)
         }
     } else { fail oci.Invalid { why: "invalid layers" } }

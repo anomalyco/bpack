@@ -1,7 +1,7 @@
 namespace bpack_cli
 
 const USAGE: str = "usage: bpack -t repo:tag [--arch amd64|arm64] [--env KEY=VALUE] [--workdir /path] [--owner /path=uid:gid] [--user USER] [--volume /path] [--expose PORT] [--stop-signal SIGNAL] [--entrypoint /file] --copy source:/destination ... [-- args...] > image.tar"
-const BUILD_HELP: str = "usage: bpack build (alias: bud) [-t IMAGE]... [--authfile FILE] [--ignorefile FILE] [--label KEY=VALUE] [--iidfile FILE] [--push [--digestfile FILE]] [-f FILE] [--platform linux/amd64|linux/arm64] [--network none|default] [--pull] [--no-cache] [--build-arg KEY=VALUE] [--target STAGE] [-o type=oci,dest=FILE] CONTEXT\nDefaults: Containerfile before Dockerfile; local OCI layout under BPACK_STORE or XDG_DATA_HOME/bpack/images. Use dest=- for an archive on stdout.\nRUN uses Linux user and mount namespaces. --native limits builds to Blood scratch assembly."
+const BUILD_HELP: str = "usage: bpack build (alias: bud) [-t IMAGE]... [--authfile FILE] [--ignorefile FILE] [--label KEY=VALUE] [--iidfile FILE] [--push [--digestfile FILE]] [-f FILE] [--platform linux/amd64|linux/arm64] [--network none|default] [--pull] [--no-cache] [--build-arg KEY=VALUE] [--target STAGE] [--compression gzip|none] [-o type=oci,dest=FILE] CONTEXT\nDefaults: Containerfile before Dockerfile; local OCI layout under BPACK_STORE or XDG_DATA_HOME/bpack/images. Use dest=- for an archive on stdout.\nRUN uses Linux user and mount namespaces. --native limits builds to Blood scratch assembly."
 
 fn parse(words: Vec<str>) -> oci.Options fails { oci.Invalid } {
     let opts = oci.Options {}
@@ -154,6 +154,9 @@ fn build_args(words: Vec<str>, mut out: BuildOutput) -> bpack.Build needs { std.
         } else if flag == "--network" {
             if value != "none" && value != "default" { fail oci.Invalid { why: "expected --network none or default" } }
             job.offline = value == "none"
+        } else if flag == "--compression" {
+            if value != "gzip" && value != "none" { fail oci.Invalid { why: "expected --compression gzip or none" } }
+            job.gzip = value == "gzip"
         } else if flag == "--target" { job.target = value.clone() }
         else if flag == "--build-arg" {
             if !value.contains("=") { fail oci.Invalid { why: "expected --build-arg KEY=VALUE" } }

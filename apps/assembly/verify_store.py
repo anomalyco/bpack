@@ -1,4 +1,5 @@
 """Run with python3 apps/assembly/verify_store.py target/bpack."""
+import gzip
 import hashlib
 import io
 import json
@@ -159,6 +160,75 @@ COPY --from=0 /etc/group /original
                     member = tree.getmember(name)
                     assert (member.uid, member.gid) == (1701, gid)
                     assert tree.extractfile(member).read() == expected
+
+    # Every gzip layer keeps its diff ID, with or without a tag.
+    dockerfile = context / "Dockerfile"
+    dockerfile.write_text("FROM scratch\nCOPY payload /payload\n")
+    gz = "application/vnd.oci.image.layer.v1.tar+gzip"
+
+    def packed(*args, compression="gzip", media=gz):
+        data = cli("build", "--compression", compression, *args, "-o", "type=oci,dest=-", context)
+        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            read = lambda name: archive.extractfile(name).read()
+            blob = lambda desc: read("blobs/sha256/" + desc["digest"][7:])
+            entry, = json.loads(read("index.json"))["manifests"]
+            manifest = json.loads(blob(entry))
+            diffs = json.loads(blob(manifest["config"]))["rootfs"]["diff_ids"]
+            for layer, diff in zip(manifest["layers"], diffs, strict=True):
+                body = blob(layer)
+                assert layer["mediaType"] == media and layer["size"] == len(body)
+                assert layer["digest"] == "sha256:" + hashlib.sha256(body).hexdigest()
+                plain = gzip.decompress(body) if media == gz else body
+                assert diff == "sha256:" + hashlib.sha256(plain).hexdigest()
+        return [layer["digest"][7:] for layer in manifest["layers"]], diffs
+
+    first, (diff,) = packed()
+    receipt = store / ".cache/gzip" / diff[7:]
+    made = receipt.stat().st_ino
+    assert packed("-t", "zipped") == (first, [diff])
+    assert receipt.stat().st_ino == made, "an unchanged layer was compressed again"
+    assert packed(compression="none", media="application/vnd.oci.image.layer.v1.tar") == ([diff[7:]], [diff])
+    cli("build", "--compression", "zstd", context, fail=True)
+    cli("build", "--native", "--compression", "gzip", "-t", "zipped", context, fail=True)
+
+    # A damaged blob or receipt is made again.
+    cached = store / ".cache/blobs/sha256" / first[0]
+    good = receipt.read_text()
+    cached.write_bytes(b"damaged")
+    assert packed()[0] == first and gzip.decompress(cached.read_bytes())
+    plain = json.dumps({"mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": diff,
+                        "size": (store / ".cache/blobs/sha256" / diff[7:]).stat().st_size})
+    for damaged in ("", good[:20], plain):
+        receipt.write_text(damaged)
+        assert packed()[0] == first and receipt.read_text() == good
+
+    # A compressed base layer is used as it is.
+    cli("build", "--compression", "gzip", "-t", "zipped", context)
+    (context / "extra").write_text("extra")
+    dockerfile.write_text("FROM zipped\nCOPY extra /extra\n")
+    assert packed()[0][0] == first[0]
+
+    # A base whose diff ID isn't its layer's digest can't fill the cache.
+    dockerfile.write_text("FROM scratch\nCOPY extra /extra\n")
+    cli("build", "-t", "wrong", context)
+    layout = store / "docker.io/library/wrong:latest"
+
+    def rewrite(desc, change):
+        doc = json.loads((layout / "blobs/sha256" / desc["digest"][7:]).read_bytes())
+        change(doc)
+        body = json.dumps(doc).encode()
+        desc.update(digest="sha256:" + hashlib.sha256(body).hexdigest(), size=len(body))
+        (layout / "blobs/sha256" / desc["digest"][7:]).write_bytes(body)
+
+    index = json.loads((layout / "index.json").read_bytes())
+    rewrite(index["manifests"][0], lambda manifest: rewrite(
+        manifest["config"], lambda config: config["rootfs"].update(diff_ids=[diff])))
+    (layout / "index.json").write_text(json.dumps(index))
+    dockerfile.write_text("FROM wrong\nLABEL k=v\n")
+    cli("build", "--compression", "gzip", context, fail=True)
+    assert receipt.read_text() == good
+    cli("rmi", "wrong")
+    cli("rmi", "zipped")
 
     # Layout replacement leaves old blobs; never prune the live index or its children.
     stale = store / "docker.io/library/alias:latest/blobs/sha256" / hashlib.sha256(b"old").hexdigest()
