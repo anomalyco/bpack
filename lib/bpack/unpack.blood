@@ -138,19 +138,39 @@ fn unpack(ws: Workspace, root: str, d: Blob) needs { std.sys.Fs, std.sys.Env, st
     }
 }
 
+fn map_self(uid: u32, gid: u32) needs { std.os.Libc } fails { std.os.Errno } {
+    map_ids("self/uid_map", uid, 1)?
+    proc_write("self/setgroups", "deny")?
+    map_ids("self/gid_map", gid, 1)?
+}
+
+/// Ubuntu's AppArmor allows the unshare and then refuses the maps, which would
+/// leave this process stuck in an unmapped namespace. So a child tries first.
+fn userns_refused(uid: u32, gid: u32) -> bool needs { LinuxBuild, std.os.Libc } {
+    let pid = LinuxBuild.fork() ?? return false
+    if pid == 0 {
+        let refused = try {
+            let _ = LinuxBuild.unshare(0x10020000)?
+            map_self(uid, gid)?
+            false
+        } catch {
+            std.os.Errno { code } => code == std.os.EPERM || code == std.os.EACCES,
+        }
+        LinuxBuild.quit(if refused { 1 } else { 0 })
+    }
+    (reap(pid) ?? 0) == 1
+}
+
 /// Establish a private mount namespace once per build. An ordinary user
 /// maps just their own IDs. Restricted hosts take the extraction path.
 fn private_mounts() -> bool needs { LinuxBuild, std.os.Libc } fails { oci.Invalid } {
     let uid = LinuxBuild.uid()
     let gid = LinuxBuild.gid()
+    if uid != 0 && userns_refused(uid, gid) { return false }
     let flags: i32 = if uid == 0 { 0x20000 } else { 0x10020000 }
     let _ = LinuxBuild.unshare(flags) ?? return false
     if uid != 0 {
-        try {
-            map_ids("self/uid_map", uid, 1)?
-            proc_write("self/setgroups", "deny")?
-            map_ids("self/gid_map", gid, 1)?
-        } catch {
+        try { map_self(uid, gid)? } catch {
             std.os.Errno { code } => fail oci.Invalid { why: "cannot map build user: errno $code" },
         }
     }

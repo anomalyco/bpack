@@ -56,6 +56,9 @@ jobs:
           blood --no-color check --all-errors lib/oci lib/bpack apps/cli examples/embedded
           blood --no-color lint lib/oci apps/cli examples/embedded lib/bpack
 
+      - name: Build while AppArmor restricts user namespaces
+        run: blood --no-color test --show-output lib/bpack
+
       - name: Allow unprivileged user namespaces
         run: |
           if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
