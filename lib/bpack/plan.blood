@@ -204,6 +204,7 @@ fn execute_plan(job: Build) -> Receipt needs { std.sys.Fs, std.sys.Env, std.sys.
     std.sys.Fs.make_dir_all("$cache/blobs/sha256")?
     std.sys.Fs.make_dir_all("$cache/refs")?
     std.sys.Fs.make_dir_all("$cache/runs")?
+    std.sys.Fs.make_dir_all("$cache/gzip")?
     std.sys.Fs.make_dir_all("$cache/paths")?
     std.sys.Fs.make_dir_all("$cache/roots")?
     std.sys.Fs.make_dir_all("$cache/verified")?

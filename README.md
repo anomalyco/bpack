@@ -80,6 +80,9 @@ defaults to `$XDG_DATA_HOME/bpack/images` or `~/.local/share/bpack/images`.
 Use a trusted store outside your context. To stream a tar on stdout, pass
 `-o type=oci,dest=-`. Progress and the output from `RUN` go to stderr.
 
+Layers are written uncompressed. `--compression gzip` compresses any that
+aren't already, and the store keeps each result for the next build.
+
 ### Publish and manage images
 
 ```sh
@@ -157,7 +160,7 @@ that are incompatible across projects or platforms.
   `VOLUME`, `EXPOSE`, `STOPSIGNAL`, `MAINTAINER` (authors label) and
   `HEALTHCHECK` (Docker metadata; OCI consumers may ignore it).
 - `bud` alias, `-f`, repeated `-t`, `--target`, `--build-arg KEY=VALUE`, `--platform`,
-  `--no-cache`, `--network=none`, `--pull` and OCI output.
+  `--no-cache`, `--network=none`, `--pull`, `--compression gzip|none` and OCI output.
 - Cached base blobs and RUN results. Where supported, the builder mounts
   unpacked bases as read-only lower layers in a private OverlayFS namespace.
   Other hosts extract into disposable stage directories. A warm layout
