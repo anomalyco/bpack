@@ -17,7 +17,8 @@ fn context_bind(job: Build, ws: Workspace, rules: Vec<Rule>, source: str, target
         fail oci.Invalid { why: "expected a context-relative directory: $source" }
     }
     let name = std.path.normalize(source)
-    if excluded(rules, name)? || !(std.sys.Fs.stat(below(job.context, name)?)?.kind is .Dir) {
+    let path = below(job.context, name)?
+    if excluded(rules, name)? || !std.sys.Fs.exists(path)? || !(std.sys.Fs.stat(path)?.kind is .Dir) {
         fail oci.Invalid { why: "expected a context directory: $source" }
     }
     let tree = Tree {}
