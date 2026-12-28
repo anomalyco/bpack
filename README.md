@@ -128,6 +128,18 @@ orders entries by platform and rejects duplicates. Use `FROM --platform=$BUILDPL
 for native compiler stages and `ARG TARGETARCH` to select cross-compiler output.
 The image architecture alone does not cross-compile binaries or emulate a CPU.
 
+### Read-only build inputs
+
+```dockerfile
+RUN --mount=type=bind,source=vendor/tools,target=/tools cp /tools/helper /usr/local/bin/
+```
+
+Use a local context directory as a read-only input for one `RUN`. `source`
+(default `.`) is relative to the context. The snapshot follows the same
+ignore rules as `COPY`. Its contents and mode changes invalidate the cached
+step. Only files the command writes outside the mount enter the layer.
+File mounts, `from=` and writable binds are unsupported.
+
 ### Package caches
 
 ```dockerfile
