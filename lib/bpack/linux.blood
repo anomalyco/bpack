@@ -73,7 +73,7 @@ fn loopback() needs { LinuxBuild } fails { std.os.Errno } {
     let _ = LinuxBuild.ioctl(fd, 0x8914, mut req)?
 }
 
-fn enter_root(root: str, cwd: str, offline: bool, base: str, mounts: Vec<CacheMount>)
+fn enter_root(root: str, cwd: str, offline: bool, base: str, mounts: Vec<RunMount>)
     needs { LinuxBuild, std.os.Libc } fails { std.os.Errno, std.Malformed }
 {
     provide { std.mem.Arena } {
@@ -99,9 +99,14 @@ fn enter_root(root: str, cwd: str, offline: bool, base: str, mounts: Vec<CacheMo
         let _ = LinuxBuild.symlink(c"/proc/self/fd/1", c"dev/stdout")?
         let _ = LinuxBuild.symlink(c"/proc/self/fd/2", c"dev/stderr")?
         for m in mounts {
-            let src = std.ffi.CStr.from_str("$base/${m.key}")?
+            let path = if m.bind == "" { "$base/${m.key}" } else { "${m.bind}/input" }
+            let src = std.ffi.CStr.from_str(path)?
             let dst = std.ffi.CStr.from_str(m.target)?
             let _ = LinuxBuild.mount(src, dst, c"", 4096, c"")?
+            if m.bind != "" {
+                // MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV
+                let _ = LinuxBuild.mount(c"", dst, c"", 0x1027, c"")?
+            }
         }
         // pivot_root(".", ".") followed by MNT_DETACH discards the old mount tree.
         let _ = LinuxBuild.pivot(155, c".", c".")?
@@ -172,7 +177,7 @@ fn configure_child(ws: Workspace, pid: i32, fd: i32) needs { LinuxBuild, std.os.
     notify(fd)?
 }
 
-fn namespace_child(fd: i32, root: str, cwd: str, argv: Vec<str>, env: Vec<str>, offline: bool, base: str, mounts: Vec<CacheMount>) -> i32
+fn namespace_child(fd: i32, root: str, cwd: str, argv: Vec<str>, env: Vec<str>, offline: bool, base: str, mounts: Vec<RunMount>) -> i32
     needs { LinuxBuild, std.os.Libc } fails { std.os.Errno, std.Malformed }
 {
     let _ = LinuxBuild.unshare(0x10000000)?
@@ -190,7 +195,7 @@ fn namespace_child(fd: i32, root: str, cwd: str, argv: Vec<str>, env: Vec<str>, 
     127
 }
 
-fn run_isolated(ws: Workspace, root: str, cwd: str, argv: Vec<str>, env: Vec<str>, offline: bool, base: str, mounts: Vec<CacheMount>)
+fn run_isolated(ws: Workspace, root: str, cwd: str, argv: Vec<str>, env: Vec<str>, offline: bool, base: str, mounts: Vec<RunMount>)
     needs { LinuxBuild, std.os.Libc, std.sys.Stdio } fails { oci.Invalid }
 {
     if argv.len() == 0 || argv.len() >= 1024 || argv[0] == "" { fail oci.Invalid { why: "invalid RUN arguments" } }

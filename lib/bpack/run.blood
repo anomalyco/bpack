@@ -109,7 +109,7 @@ fn cached_step(ws: Workspace, mut s: Stage, path: str) -> bool needs { std.sys.F
     true
 }
 
-fn run_step(job: Build, ws: Workspace, mut s: Stage, text: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { oci.Invalid, std.sys.IoError } {
+fn run_step(job: Build, ws: Workspace, mut s: Stage, rules: Vec<Rule>, text: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { oci.Invalid, std.sys.IoError } {
     if s.arch != "amd64" || std.os.host_cpu() is .Aarch64 { fail oci.Invalid { why: "RUN requires a native amd64 stage" } }
     let user = config_string(s, "User", "")
     if user != "" && user != "root" && user != "0" && user != "0:0" && user != "root:root" {
@@ -117,13 +117,13 @@ fn run_step(job: Build, ws: Workspace, mut s: Stage, text: str) needs { std.sys.
     }
     let body = text.clone()
     let env = stage_env(s)?
-    let mounts: Vec<CacheMount> = []
+    let mounts: Vec<RunMount> = []
     let offline = job.offline
     while body.starts_with("--") {
         let pair = body.split_once(" ") ?? fail oci.Invalid { why: "missing command" }
         if pair.before == "--network=none" { offline = true }
         else if pair.before.starts_with("--mount=") {
-            add_cache_mount(mut mounts, pair.before[8..pair.before.len()], env)?
+            add_mount(mut mounts, pair.before[8..pair.before.len()], env, job, ws, rules)?
         } else { fail oci.Invalid { why: "unsupported RUN flag: ${pair.before}" } }
         body = pair.after.trim()
     }
@@ -132,6 +132,7 @@ fn run_step(job: Build, ws: Workspace, mut s: Stage, text: str) needs { std.sys.
     let inputs: Vec<str> = ["blood-run-2", s.arch.clone(), ancestry(s), cwd.clone(),
         std.json.encode(env), std.json.encode(argv), "${ws.uids}:${ws.gids}:$offline"]
     for m in mounts {
+        if m.bind != "" { inputs.push("bind:${m.key}:/${m.target}"); continue }
         inputs.push("cache:${m.key}:${m.locked}:/${m.target}")
     }
     let receipt = "${ws.cache}/runs/${sha(std.json.encode(inputs))}"
@@ -143,13 +144,13 @@ fn run_step(job: Build, ws: Workspace, mut s: Stage, text: str) needs { std.sys.
     let before: Map<str,Stamp> = Map.new()
     scan(mut before, s.dir, "", 0)?
     let created = prepare(s.dir, offline)?
-    cache_points(s.dir, mounts, mut created, true)?
+    mount_points(s.dir, mounts, mut created, true)?
     let base = "${ws.cache}/mounts"
     let locks: Vec<i32> = []
     defer close_caches(locks)
     lock_caches(base, mounts, mut locks)?
     run_isolated(ws, s.dir, cwd, argv, env, offline, base, mounts)?
-    cache_points(s.dir, mounts, mut created, false)?
+    mount_points(s.dir, mounts, mut created, false)?
     for i in 0..created.len() {
         let path = created[created.len() - i - 1]
         if path.starts_with("${s.dir}/etc/") && !(std.sys.Fs.stat("${s.dir}/etc")?.kind is .Dir) { fail oci.Invalid { why: "RUN replaced /etc" } }

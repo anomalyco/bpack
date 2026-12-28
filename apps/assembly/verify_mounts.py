@@ -1,4 +1,4 @@
-"""Linux RUN cache integration. Optional second argument: a local Alpine OCI layout."""
+"""Linux RUN mount integration. Optional second argument: a local Alpine OCI layout."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
@@ -64,10 +64,45 @@ RUN --mount=type=cache,target=/second cat /second/log >/result""")
         list(pool.map(lambda name: build(name, "--no-cache"), ("first", "second")))
     assert sorted(map(result, ("first", "second"))) == [b"1\n", b"2\n"]
 
+    inputs = ctx / "vendor" / "tools"
+    inputs.mkdir(parents=True)
+    (ctx / ".dockerignore").write_text("vendor/tools/ignored\n")
+    (inputs / "ignored").write_text("hidden")
+    (inputs / "value").write_text("one")
+    bind = "--mount=type=bind,source=vendor/tools,target=/new/tools"
+    recipe(f"RUN {bind} test ! -e /new/tools/ignored && ! touch /new/tools/extra && cat /new/tools/value >/result")
+    build()
+    assert result() == b"one"
+    assert not (inputs / "extra").exists()
+    (inputs / "ignored").write_text("still hidden")
+    assert b"  cached" in build()
+    (inputs / "value").write_text("two")
+    assert b"  cached" not in build()
+    assert result() == b"two"
+
+    (inputs / "value").chmod(0o755)
+    assert b"  cached" not in build()
+    recipe("RUN --mount=target=/src test -x /src/vendor/tools/value && cat /src/vendor/tools/value >/result")
+    build()
+    assert result() == b"two"
+
+    recipe(f"""RUN mkdir /existing && echo original >/existing/value
+RUN --mount=type=bind,src=vendor/tools,dst=/existing,ro --mount=type=cache,target=/out cp /existing/value /out/value
+RUN --mount=type=cache,target=/out test "$(cat /existing/value)" = original && cat /out/value >/result""")
+    build()
+    assert result() == b"two"
+
+    (ctx / "link").symlink_to(inputs)
+    for spec in ("source=../outside", "source=/tmp", "source=link", "source=vendor/tools/value",
+                 "source=missing", "rw", "from=builder", "id=cache", "sharing=locked",
+                 "source=vendor,src=tools", "source=. --mount=type=cache,target=/data/sub"):
+        recipe(f"RUN --mount=type=bind,target=/data,{spec} true")
+        build(fail=True)
+
     for spec in ("id=x", "target=/", "target=/../bad", "target=/dev/x",
                  "target=/x,sharing=unknown", "target=/x --mount=type=cache,target=/x/y"):
         recipe(f"RUN --mount=type=cache,{spec} true")
         build(fail=True)
     recipe("RUN ln -s /tmp /alias\nRUN --mount=type=cache,target=/alias/sub true")
-    assert b"invalid cache mount point" in build(fail=True)
-print("RUN cache mounts passed")
+    assert b"invalid RUN mount point" in build(fail=True)
+print("RUN mounts passed")

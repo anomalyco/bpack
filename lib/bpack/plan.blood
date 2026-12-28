@@ -182,7 +182,7 @@ fn evaluate(job: Build, ws: Workspace, steps: Vec<Step>) -> Stage needs { std.sy
         } else if item.op == "workdir" { set_dir(ws, mut current, item.body)? }
         else if item.op == "run" {
             let body = run_body(current, item)?
-            run_step(job, ws, mut current, body)?
+            run_step(job, ws, mut current, rules, body)?
         } else { settings(mut current, item.op, item.body)? }
     }
     if !active { fail oci.Invalid { why: "missing FROM" } }
