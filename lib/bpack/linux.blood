@@ -98,6 +98,8 @@ fn enter_root(root: str, cwd: str, offline: bool, base: str, mounts: Vec<CacheMo
         let _ = LinuxBuild.symlink(c"/proc/self/fd/0", c"dev/stdin")?
         let _ = LinuxBuild.symlink(c"/proc/self/fd/1", c"dev/stdout")?
         let _ = LinuxBuild.symlink(c"/proc/self/fd/2", c"dev/stderr")?
+        std.os.mkdir("dev/shm", 1023)?
+        let _ = LinuxBuild.mount(c"tmpfs", c"dev/shm", c"tmpfs", 14, c"mode=1777,size=64m")?
         for m in mounts {
             let src = std.ffi.CStr.from_str("$base/${m.key}")?
             let dst = std.ffi.CStr.from_str(m.target)?

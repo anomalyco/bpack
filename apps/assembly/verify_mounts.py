@@ -70,4 +70,8 @@ RUN --mount=type=cache,target=/second cat /second/log >/result""")
         build(fail=True)
     recipe("RUN ln -s /tmp /alias\nRUN --mount=type=cache,target=/alias/sub true")
     assert b"invalid cache mount point" in build(fail=True)
+    recipe("""RUN grep -q ' /dev/shm tmpfs ' /proc/mounts && test -k /dev/shm && echo shared >/dev/shm/x && cat /dev/shm/x >/result
+RUN test ! -e /dev/shm/x""")
+    build()
+    assert result() == b"shared\n"
 print("RUN cache mounts passed")
