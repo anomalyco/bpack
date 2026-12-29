@@ -35,6 +35,7 @@ pub extern service LinuxBuild {
     fn chown(path: std.ffi.CStr, uid: u32, gid: u32) -> i32 fails { std.os.Errno } = "lchown";
     fn symlink(value: std.ffi.CStr, name: std.ffi.CStr) -> i32 fails { std.os.Errno } = "symlink";
     fn link(value: std.ffi.CStr, name: std.ffi.CStr) -> i32 fails { std.os.Errno } = "link";
+    fn signal(number: i32, action: u64) -> u64 = "signal";
 }
 
 fn mapped(kind: str, id: u32) -> u64 needs { std.sys.Fs } {
@@ -124,6 +125,7 @@ fn launch(argv: Vec<str>, env: Vec<str>) needs { LinuxBuild } fails { std.os.Err
             let pair = item.split_once("=") ?? continue
             let _ = LinuxBuild.setenv(std.ffi.CStr.from_str(pair.before)?, std.ffi.CStr.from_str(pair.after)?, 1)?
         }
+        let _ = LinuxBuild.signal(std.os.SIGPIPE, 0)
         let args = Argv { ptrs: [0; 1024] }
         for i in 0..argv.len() {
             args.ptrs[i] = std.ffi.CStr.from_str(argv[i])?.as_ptr()

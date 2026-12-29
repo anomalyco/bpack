@@ -86,4 +86,8 @@ ENTRYPOINT ["/app/entry"]
     recipe.write_text("FROM local-base\nRUN exit 17\n")
     assert b"exit status 17" in build(*first, fail=True)
     assert output.read_bytes() == previous
+    recipe.write_text("""FROM local-base
+RUN timeout 5 sh -c 'while :; do echo x; done | head -n 1 >/result' 2>/dev/null && grep -qx x /result
+""")
+    build("-t", "sigpipe")
 print("standalone Dockerfile integration passed")
