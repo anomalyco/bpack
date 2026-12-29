@@ -83,6 +83,7 @@ fn enter_root(root: str, cwd: str, offline: bool, base: str, mounts: Vec<CacheMo
         let _ = LinuxBuild.hostname(c"localhost", 9)?
         let _ = LinuxBuild.mount(dir, dir, c"", 4096, c"")?
         let _ = LinuxBuild.chdir(dir)?
+        let _ = LinuxBuild.chmod(c".", 493)?
         let _ = LinuxBuild.mount(c"proc", c"proc", c"proc", 14, c"")?
         let _ = LinuxBuild.mount(c"tmpfs", c"dev", c"tmpfs", 2, c"mode=755,size=16m")?
         let devices: Vec<str> = ["null", "zero", "random", "urandom", "full"]
@@ -167,7 +168,7 @@ fn configure_child(ws: Workspace, pid: i32, fd: i32) needs { LinuxBuild, std.os.
     defer { let _ = LinuxBuild.close(fd) }
     wait_ready(fd)?
     map_ids("$pid/uid_map", LinuxBuild.uid(), ws.uids)?
-    proc_write("$pid/setgroups", "deny")?
+    if ws.gids == 1 { proc_write("$pid/setgroups", "deny")? }
     map_ids("$pid/gid_map", LinuxBuild.gid(), ws.gids)?
     notify(fd)?
 }

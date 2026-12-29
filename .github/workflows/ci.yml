@@ -30,7 +30,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends clang libc6-dev
+          sudo apt-get install -y -qq --no-install-recommends clang libc6-dev uidmap
 
       - name: Install pinned Blood toolchain
         run: |
@@ -98,6 +98,16 @@ jobs:
           python3 apps/assembly/verify_mounts.py target/bpack "$alpine"
           python3 apps/assembly/verify_platform.py target/bpack "$alpine"
           python3 apps/assembly/verify_run.py target/bpack
+
+      - name: Verify RUN can drop privileges with mapped IDs
+        run: |
+          ctx="$RUNNER_TEMP/alpine-ctx"
+          cat > "$ctx/Dockerfile" <<'EOF'
+          FROM alpine-ci:base
+          RUN su -s /bin/sh nobody -c 'test "$(id -u)" = 65534 && test -r /etc/alpine-release'
+          EOF
+          BPACK_STORE="$RUNNER_TEMP/alpine-store" unshare --map-auto --map-root-user -m \
+            target/bpack build --network=none -t drop-root "$ctx"
 
       - name: Upload static binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
