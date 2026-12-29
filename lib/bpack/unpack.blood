@@ -161,7 +161,7 @@ fn private_mounts() -> bool needs { LinuxBuild, std.os.Libc } fails { oci.Invali
 fn attach_overlay(lower: str, upper: str, work: str, merged: str) -> bool needs { LinuxBuild } {
     provide { std.mem.Arena } {
         let target = std.ffi.CStr.from_str(merged) ?? return false
-        let opts = std.ffi.CStr.from_str("lowerdir=$lower,upperdir=$upper,workdir=$work,userxattr") ?? return false
+        let opts = std.ffi.CStr.from_str("lowerdir=$lower,upperdir=$upper,workdir=$work,userxattr,volatile") ?? return false
         let _ = LinuxBuild.mount(c"overlay", target, c"overlay", 0, opts) ?? return false
         true
     }

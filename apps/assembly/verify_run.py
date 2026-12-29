@@ -82,7 +82,19 @@ ENTRYPOINT ["/app/entry"]
         entry, = json.load(archive.extractfile("manifest.json"))
         with tarfile.open(fileobj=archive.extractfile(entry["Layers"][-1])) as layer:
             assert "src/.wh.input" in layer.getnames()
+
+    recipe.write_text("FROM local-base\nRUN echo changed >/etc/alpine-release\n")
+    build(*flags, "--no-cache")
+    with tarfile.open(output) as archive:
+        entry, = json.load(archive.extractfile("manifest.json"))
+        with tarfile.open(fileobj=archive.extractfile(entry["Layers"][-1])) as layer:
+            assert layer.extractfile("etc/alpine-release").read() == b"changed\n"
     previous = output.read_bytes()
+    # A comma in the store path forces plain extraction instead of OverlayFS.
+    env["BPACK_STORE"] = str(Path(env["BPACK_STORE"]).rename(root / "images,plain"))
+    build(*flags, "--no-cache")
+    assert output.read_bytes() == previous
+
     recipe.write_text("FROM local-base\nRUN exit 17\n")
     assert b"exit status 17" in build(*first, fail=True)
     assert output.read_bytes() == previous
