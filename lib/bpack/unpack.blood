@@ -92,6 +92,10 @@ fn restore(ws: Workspace, root: str, h: tar.Header, bytes: [u8], mut last_parent
         oci.Invalid { why } => fail oci.Invalid { why: why.clone() },
         std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
     }
+    if h.mtime > 0 && h.mtime < 9000000000 {
+        let at = std.sys.FileTime.At { value: std.time.Timestamp { ns: h.mtime * 1000000000 } }
+        std.sys.Fs.set_times_nofollow(dst, at, at)?
+    }
 }
 
 fn unpack_bytes(ws: Workspace, dir: str, plain: [u8]) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { oci.Invalid, std.sys.IoError } {
@@ -184,7 +188,7 @@ fn cleanup_workspace(ws: Workspace) needs { std.sys.Fs, LinuxBuild } {
 }
 
 fn lower_tree(ws: Workspace, s: Stage) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, LinuxAttrs, LinuxBuild } fails { oci.Invalid, std.sys.IoError } {
-    let keys: Vec<str> = ["fs-v1:${ws.uids}:${ws.gids}"]
+    let keys: Vec<str> = ["fs-v2:${ws.uids}:${ws.gids}"]
     for i in 0..s.base_count { keys.push(s.layers[i].diff.clone()) }
     let dir = "${ws.cache}/roots/${sha(std.json.encode(keys))}"
     if !std.sys.Fs.exists(dir)? {

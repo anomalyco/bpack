@@ -53,6 +53,18 @@ test "replayed layers apply whiteouts and cannot restore corrupt blobs" {
     }
 }
 
+test "restoring a layer file preserves its modification time" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc, LinuxAttrs, LinuxBuild } {
+        let temp = temp_root(std.sys.temp_dir())?
+        defer { let _ = try std.sys.Fs.remove_tree(temp) }
+        let ws = Workspace { temp: temp.clone(), store: temp.clone(), cache: temp.clone(), uids: 1, gids: 1, overlay: false }
+        let parent = ""
+        let h = tar.Header { path: "index", mtime: 1700000000 }
+        restore(ws, temp, h, b"", mut parent)?
+        assert std.sys.Fs.stat("$temp/index")?.modified.ns == 1700000000000000000
+    }
+}
+
 test "an image link cannot redirect a later member into the host" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.os.Libc, LinuxAttrs, LinuxBuild } {
         let temp = temp_root(std.sys.temp_dir())?
